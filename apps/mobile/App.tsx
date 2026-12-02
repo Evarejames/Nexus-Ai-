@@ -12,7 +12,7 @@ import {
 } from "react-native";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "./src/lib/supabase";
-import { buildRiskEvidenceReport } from "./src/lib/risk-report";
+import { buildRiskEvidenceReport } from "../../src/core/risk-report";
 
 type Tab = "Overview" | "Scanner" | "Portfolio";
 type AuthMode = "signin" | "signup";
