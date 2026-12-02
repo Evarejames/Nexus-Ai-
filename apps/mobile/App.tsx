@@ -558,7 +558,7 @@ export default function App() {
                 </View>
                 <Text style={styles.tokenPrice}>{position.average_entry_price_usd ? formatUsd(Number(position.average_entry_price_usd)) : "Entry unavailable"}</Text>
               </View>
-            )}
+            ))}
             <View style={styles.notice}>
               <Text style={styles.noticeTitle}>No live wallet connected</Text>
               <Text style={styles.noticeBody}>NEXUS AI will not request or store seed phrases or private keys.</Text>
