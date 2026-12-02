@@ -25,16 +25,28 @@ npx expo start --clear --tunnel
 - Supports email/password sign-up and sign-in.
 - Sessions persist on the device using AsyncStorage.
 - If email confirmation is enabled in Supabase Auth, users must confirm their email before signing in.
-- Configure allowed email providers and redirect/site settings in Supabase Authentication settings if you later add email links or OAuth.
 - Authentication state is required before showing the app workspace.
 
-## Current limitations
+## Implemented mobile functionality
 
-- Sample token prices and portfolio metrics are placeholders.
-- Scanner market-data integration is not connected to the screen yet.
+- Overview requests automatic Solana token discovery from the `trending-tokens` Edge Function and refreshes while the app is active.
+- Scanner calls the `market-snapshot` Edge Function for a selected mint and refreshes while the Scanner tab is active.
+- Portfolio reads the authenticated user's paper account and open positions through the `get_paper_portfolio` RPC. Open positions request periodic market marks and display estimated unrealized P&L.
+- These screens have been committed, but must still be verified on a real Android installation with an authenticated test account.
+
+## Backend paper trading status
+
+- Authenticated database RPCs exist for opening and manually closing paper positions.
+- Simulated entry/exit costs now use a pool-liquidity proxy and reject orders larger than 1% of reported liquidity.
+- Stop-loss and take-profit prices are stored but **do not automatically trigger exits**.
+- The mobile UI is **not yet connected** to the open/close RPCs. Do not treat paper execution as available in the app until that integration and authenticated end-to-end tests are complete.
+
+## Safety and limitations
+
 - No live wallet, deposits, leverage, or live order execution exists.
-- Paper order execution is not implemented yet.
 - Never enter seed phrases or private keys.
+- Market-data providers can return incomplete, stale, or paid-boosted discovery data. Discovery is not a safety rating or trade signal.
+- Simulated fills are estimates, not executable quotes or evidence of profitability.
 
 ## Validation
 
@@ -44,40 +56,34 @@ Run:
 npm run typecheck
 ```
 
-
 ## Build an installable Android APK
 
-The repository includes an EAS Build preview profile that produces an installable APK.
-The build runs on Expo's cloud build service; Android Studio is not required.
+The repository includes an EAS Build preview profile that produces an installable APK. The build runs on Expo's cloud build service; Android Studio is not required.
 
-1. Create or sign in to an Expo account at https://expo.dev.
-2. Open this repository in GitHub Codespaces and open a terminal.
-3. Run:
+1. Sign in to an Expo account at https://expo.dev.
+2. From the mobile project directory, run:
 
 ```bash
-cd /workspaces/Nexus-Ai-/apps/mobile
 npx eas-cli login
 npx eas-cli build:configure
 ```
 
-4. In the Expo dashboard, open the NEXUS AI project and add these variables under **Project settings → Environment variables** for the **preview** environment:
+3. In the Expo dashboard, add these variables under **Project settings → Environment variables** for the **preview** environment:
    - `EXPO_PUBLIC_SUPABASE_URL`
    - `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
 
-   Use the project URL and publishable key from the Supabase project's Connect dialog. These are client-side values; never add a Supabase secret/service-role key.
+   Use the project URL and publishable key from Supabase. Never add a Supabase secret/service-role key.
 
-5. Start the Android preview build:
+4. Start the Android preview build:
 
 ```bash
 npx eas-cli build --platform android --profile preview
 ```
 
-6. When the cloud build completes, open its build page on Expo and download the APK to the Android phone.
+5. When the cloud build completes, open its Expo build page and download the APK to the Android phone.
 
-For a production Play Store bundle, use the `production` profile only after authentication and backend tests pass:
+Use the production profile only after authentication and backend tests pass:
 
 ```bash
 npx eas-cli build --platform android --profile production
 ```
-
-The first EAS setup may ask to link this app to an Expo project and create Android signing credentials. Review the prompts; do not share account passwords or signing credentials in chat.
