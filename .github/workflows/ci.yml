@@ -34,6 +34,8 @@ jobs:
         with:
           node-version: 22
       - run: npm install
+      - name: Preview compatible dependency fixes
+        run: npm audit fix --dry-run || true
       - name: Report dependency audit findings
         run: |
           npm audit --json > /tmp/nexus-mobile-audit.json || true
