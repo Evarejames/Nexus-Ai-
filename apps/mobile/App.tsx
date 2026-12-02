@@ -187,6 +187,9 @@ export default function App() {
   const [holderBusy, setHolderBusy] = useState(false);
   const [holderError, setHolderError] = useState("");
   const [riskReport, setRiskReport] = useState<ReturnType<typeof buildRiskEvidenceReport> | null>(null);
+  const [savedAssessment, setSavedAssessment] = useState<{ status: string; score: number; reasons: string[]; warnings: string[]; assessed_at: string } | null>(null);
+  const [assessmentBusy, setAssessmentBusy] = useState(false);
+  const [assessmentError, setAssessmentError] = useState("");
   const [paperPortfolio, setPaperPortfolio] = useState<PaperPortfolioData | null>(null);
   const [portfolioBusy, setPortfolioBusy] = useState(false);
   const [portfolioError, setPortfolioError] = useState("");
@@ -322,6 +325,30 @@ export default function App() {
       holderSample?.top10HolderPct ?? null
     );
     setRiskReport(report);
+  }
+
+  async function runPersistedAssessment() {
+    if (!supabase) return;
+    const mint = mintAddress.trim();
+    if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) {
+      setAssessmentError("Enter a valid Solana mint address first.");
+      return;
+    }
+    setAssessmentBusy(true);
+    setAssessmentError("");
+    setSavedAssessment(null);
+    try {
+      const { data, error } = await supabase.functions.invoke("risk-assessment", { body: { mintAddress: mint } });
+      if (error) throw error;
+      if (!data?.persisted || !data?.assessment || data.assessment.status !== "BLOCKED" && data.assessment.status !== "REVIEW" && data.assessment.status !== "PASS") {
+        throw new Error("The risk-assessment service returned an unexpected response.");
+      }
+      setSavedAssessment(data.assessment);
+    } catch (error) {
+      setAssessmentError(error instanceof Error ? error.message : "Could not save the risk assessment.");
+    } finally {
+      setAssessmentBusy(false);
+    }
   }
 
   async function signOut() {
@@ -506,8 +533,25 @@ export default function App() {
                 <Text style={styles.muted}>Observed: {new Date(holderSample.observedAt).toLocaleString()}</Text>
               </View>
             )}
-            <TouchableOpacity onPress={generateRiskReport} style={styles.primaryButton}>
-              <Text style={styles.primaryButtonText}>Generate risk evidence report</Text>
+            <TouchableOpacity disabled={assessmentBusy || !mintAddress.trim()} onPress={runPersistedAssessment} style={[styles.primaryButton, (assessmentBusy || !mintAddress.trim()) && styles.buttonDisabled]}>
+              {assessmentBusy ? <ActivityIndicator color="#08111C" /> : <Text style={styles.primaryButtonText}>Run & save full risk assessment</Text>}
+            </TouchableOpacity>
+            {!!assessmentError && <View style={styles.errorNotice}><Text style={styles.errorTitle}>Risk assessment failed</Text><Text style={styles.noticeBody}>{assessmentError}</Text></View>}
+            {savedAssessment && (
+              <View style={styles.scanCard}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.tokenSymbol}>Saved risk assessment</Text>
+                  <Text style={styles.warningTitle}>{savedAssessment.status}</Text>
+                </View>
+                <Text style={styles.metricValue}>Score {savedAssessment.score}/100</Text>
+                <Text style={styles.errorTitle}>Blocking issues ({savedAssessment.reasons.length})</Text>
+                {savedAssessment.reasons.map((reason, index) => <Text key={index} style={styles.noticeBody}>• {reason}</Text>)}
+                <Text style={styles.muted}>Saved to your account · {new Date(savedAssessment.assessed_at).toLocaleString()}</Text>
+                <Text style={styles.noticeBody}>A saved assessment is not a trade signal. Paper orders remain disabled.</Text>
+              </View>
+            )}
+            <TouchableOpacity onPress={generateRiskReport} style={styles.secondaryButton}>
+              <Text style={styles.secondaryButtonText}>Generate local evidence summary</Text>
             </TouchableOpacity>
             {riskReport && (
               <View style={styles.scanCard}>
