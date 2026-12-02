@@ -18,7 +18,7 @@ describe("Solana holder sample", () => {
     const owner = "11111111111111111111111111111111";
     const result = summarizeLargestHolderSample(
       [{ address: "account-a", amount: "400" }, { address: "account-b", amount: "300" }, { address: "account-c", amount: "100" }],
-      [{ address: "account-a", owner }, { address: "account-b", owner }, { address: "account-c", owner }],
+      [{ address: "account-a", owner }, { address: "account-b", owner }],
       "1000"
     );
     expect(result.status).toBe("known");
