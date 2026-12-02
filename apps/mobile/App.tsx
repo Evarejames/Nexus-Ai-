@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "./src/lib/supabase";
+import { buildRiskEvidenceReport } from "./src/lib/risk-report";
 
 type Tab = "Overview" | "Scanner" | "Portfolio";
 type AuthMode = "signin" | "signup";
@@ -167,6 +168,7 @@ export default function App() {
   const [holderSample, setHolderSample] = useState<HolderSampleResult | null>(null);
   const [holderBusy, setHolderBusy] = useState(false);
   const [holderError, setHolderError] = useState("");
+  const [riskReport, setRiskReport] = useState<ReturnType<typeof buildRiskEvidenceReport> | null>(null);
 
   useEffect(() => {
     if (!supabase) {
@@ -263,6 +265,16 @@ export default function App() {
     } finally {
       setHolderBusy(false);
     }
+  }
+
+  function generateRiskReport() {
+    const report = buildRiskEvidenceReport(
+      snapshot ? { liquidityUsd: snapshot.liquidityUsd, volume24hUsd: snapshot.volume24hUsd, observedAt: snapshot.observedAt } : null,
+      authority?.evidence.mintAuthorityRenounced ?? null,
+      authority?.evidence.freezeAuthorityRenounced ?? null,
+      holderSample?.top10HolderPct ?? null
+    );
+    setRiskReport(report);
   }
 
   async function signOut() {
@@ -440,9 +452,29 @@ export default function App() {
                 <Text style={styles.muted}>Observed: {new Date(holderSample.observedAt).toLocaleString()}</Text>
               </View>
             )}
+            <TouchableOpacity onPress={generateRiskReport} style={styles.primaryButton}>
+              <Text style={styles.primaryButtonText}>Generate risk evidence report</Text>
+            </TouchableOpacity>
+            {riskReport && (
+              <View style={styles.scanCard}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.tokenSymbol}>Risk evidence assessment</Text>
+                  <Text style={styles.warningTitle}>{riskReport.status}</Text>
+                </View>
+                <Text style={styles.noticeBody}>This is a conservative evidence-readiness report, not an investment recommendation or proof of token safety.</Text>
+                <Text style={styles.errorTitle}>Blocking issues ({riskReport.blockers.length})</Text>
+                {riskReport.blockers.map((reason, index) => (
+                  <Text key={index} style={styles.noticeBody}>• {reason}</Text>
+                ))}
+                {riskReport.warnings.map((reason, index) => (
+                  <Text key={index} style={styles.warningTitle}>• {reason}</Text>
+                ))}
+                <Text style={styles.muted}>Ruleset {riskReport.rulesetVersion} · evaluated {new Date(riskReport.evaluatedAt).toLocaleString()}</Text>
+              </View>
+            )}
             <View style={styles.notice}>
               <Text style={styles.noticeTitle}>Important limitation</Text>
-              <Text style={styles.noticeBody}>A valid market pair does not prove a token is safe. Holder concentration, mint/freeze authorities, liquidity locks and verified contract risks are not checked by this endpoint. No trade signal is generated.</Text>
+              <Text style={styles.noticeBody}>A valid market pair does not prove a token is safe. The current largest-account sample cannot establish true wallet concentration; token age and LP lock/burn are not independently verified. No trade signal is generated.</Text>
             </View>
           </>
         )}
