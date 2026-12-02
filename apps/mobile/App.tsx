@@ -16,11 +16,34 @@ import { supabase } from "./src/lib/supabase";
 type Tab = "Overview" | "Scanner" | "Portfolio";
 type AuthMode = "signin" | "signup";
 
+type MarketSnapshot = {
+  mintAddress: string;
+  pairAddress: string;
+  dexId: string | null;
+  priceUsd: number;
+  liquidityUsd: number | null;
+  volume24hUsd: number | null;
+  marketCapUsd: number | null;
+  priceChange24hPct: number | null;
+  tokenAgeMinutes: number | null;
+  provider: string;
+  observedAt: string;
+  missingFields: string[];
+};
+
 const demoTokens = [
   { symbol: "BONK", name: "Bonk", price: "$0.000021", change: "+4.8%", risk: "DEMO ONLY" },
   { symbol: "WIF", name: "dogwifhat", price: "$1.42", change: "-1.2%", risk: "DEMO ONLY" },
   { symbol: "JUP", name: "Jupiter", price: "$0.78", change: "+2.1%", risk: "DEMO ONLY" }
 ];
+
+function formatUsd(value: number): string {
+  return value < 0.0001 ? `${value.toFixed(10)}` : value.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 6 });
+}
+
+function formatOptionalUsd(value: number | null): string {
+  return value === null ? "Unavailable" : value.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+}
 
 function Metric({ label, value, detail }: { label: string; value: string; detail: string }) {
   return (
@@ -116,6 +139,10 @@ export default function App() {
   const [tab, setTab] = useState<Tab>("Overview");
   const [session, setSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [mintAddress, setMintAddress] = useState("");
+  const [snapshot, setSnapshot] = useState<MarketSnapshot | null>(null);
+  const [scannerBusy, setScannerBusy] = useState(false);
+  const [scannerError, setScannerError] = useState("");
 
   useEffect(() => {
     if (!supabase) {
@@ -138,6 +165,33 @@ export default function App() {
       listener.subscription.unsubscribe();
     };
   }, []);
+
+  async function scanToken() {
+    if (!supabase) return;
+    const mint = mintAddress.trim();
+    if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) {
+      setScannerError("Enter a valid Solana mint address (base58, 32–44 characters).");
+      setSnapshot(null);
+      return;
+    }
+    setScannerBusy(true);
+    setScannerError("");
+    setSnapshot(null);
+    try {
+      const { data, error } = await supabase.functions.invoke("market-snapshot", {
+        body: { mintAddress: mint }
+      });
+      if (error) throw error;
+      if (!data?.data || data.data.mintAddress !== mint) {
+        throw new Error("The market-data service returned an unexpected response.");
+      }
+      setSnapshot(data.data as MarketSnapshot);
+    } catch (error) {
+      setScannerError(error instanceof Error ? error.message : "Market-data request failed. Try again.");
+    } finally {
+      setScannerBusy(false);
+    }
+  }
 
   async function signOut() {
     if (!supabase) return;
@@ -223,20 +277,60 @@ export default function App() {
 
         {tab === "Scanner" && (
           <>
-            <Text style={styles.eyebrow}>DISCOVERY</Text>
+            <Text style={styles.eyebrow}>LIVE DATA · SOLANA</Text>
             <Text style={styles.heading}>Token scanner</Text>
-            <Text style={styles.description}>The market-data endpoint is deployed, but scanner integration is the next build step. These rows remain sample UI data.</Text>
-            {demoTokens.map(token => (
-              <View key={token.symbol} style={styles.scanCard}>
-                <View style={styles.rowBetween}>
-                  <Text style={styles.tokenSymbol}>{token.symbol}</Text>
-                  <Text style={styles.demoText}>SAMPLE</Text>
-                </View>
-                <Text style={styles.muted}>{token.name}</Text>
-                <Text style={styles.small}>Risk assessment: NOT RUN</Text>
-                <Text style={styles.muted}>No signal until verified data and risk checks are available.</Text>
+            <Text style={styles.description}>Paste a Solana token mint address. NEXUS AI fetches its market snapshot through an authenticated backend request. This is market data, not a safety verdict or trade signal.</Text>
+            <TextInput
+              autoCapitalize="none"
+              autoCorrect={false}
+              placeholder="Solana mint address"
+              placeholderTextColor="#718097"
+              value={mintAddress}
+              onChangeText={setMintAddress}
+              style={styles.input}
+            />
+            <TouchableOpacity
+              disabled={scannerBusy || !mintAddress.trim()}
+              onPress={scanToken}
+              style={[styles.primaryButton, (scannerBusy || !mintAddress.trim()) && styles.buttonDisabled]}
+            >
+              {scannerBusy ? <ActivityIndicator color="#08111C" /> : <Text style={styles.primaryButtonText}>Fetch market snapshot</Text>}
+            </TouchableOpacity>
+            {!!scannerError && (
+              <View style={styles.errorNotice}>
+                <Text style={styles.errorTitle}>Scanner request failed</Text>
+                <Text style={styles.noticeBody}>{scannerError}</Text>
+                <Text style={styles.muted}>Check your connection, sign-in session and Edge Function deployment.</Text>
               </View>
-            ))}
+            )}
+            {snapshot && (
+              <View style={styles.scanCard}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.tokenSymbol}>Market snapshot</Text>
+                  <Text style={styles.demoText}>DEXSCREENER</Text>
+                </View>
+                <Text style={styles.metricValue}>{formatUsd(snapshot.priceUsd)}</Text>
+                <Text style={styles.muted}>Price per token · USD</Text>
+                <View style={styles.snapshotMetric}><Text style={styles.muted}>Liquidity</Text><Text style={styles.tokenPrice}>{formatOptionalUsd(snapshot.liquidityUsd)}</Text></View>
+                <View style={styles.snapshotMetric}><Text style={styles.muted}>24h volume</Text><Text style={styles.tokenPrice}>{formatOptionalUsd(snapshot.volume24hUsd)}</Text></View>
+                <View style={styles.snapshotMetric}><Text style={styles.muted}>Market cap / FDV</Text><Text style={styles.tokenPrice}>{formatOptionalUsd(snapshot.marketCapUsd)}</Text></View>
+                <View style={styles.snapshotMetric}><Text style={styles.muted}>24h price change</Text><Text style={styles.tokenPrice}>{snapshot.priceChange24hPct === null ? "Unavailable" : `${snapshot.priceChange24hPct.toFixed(2)}%`}</Text></View>
+                <View style={styles.snapshotMetric}><Text style={styles.muted}>Pair age</Text><Text style={styles.tokenPrice}>{snapshot.tokenAgeMinutes === null ? "Unavailable" : `${Math.floor(snapshot.tokenAgeMinutes / 60)}h ${Math.floor(snapshot.tokenAgeMinutes % 60)}m`}</Text></View>
+                <View style={styles.snapshotMetric}><Text style={styles.muted}>DEX</Text><Text style={styles.tokenPrice}>{snapshot.dexId ?? "Unknown"}</Text></View>
+                <Text style={styles.muted}>Pair: {snapshot.pairAddress}</Text>
+                <Text style={styles.muted}>Observed: {new Date(snapshot.observedAt).toLocaleString()}</Text>
+                {snapshot.missingFields.length > 0 && (
+                  <View style={styles.warningNotice}>
+                    <Text style={styles.warningTitle}>Incomplete market data</Text>
+                    <Text style={styles.noticeBody}>Unavailable metrics: {snapshot.missingFields.join(", ")}. Do not treat this snapshot as sufficient for a trade decision.</Text>
+                  </View>
+                )}
+              </View>
+            )}
+            <View style={styles.notice}>
+              <Text style={styles.noticeTitle}>Important limitation</Text>
+              <Text style={styles.noticeBody}>A valid market pair does not prove a token is safe. Holder concentration, mint/freeze authorities, liquidity locks and verified contract risks are not checked by this endpoint. No trade signal is generated.</Text>
+            </View>
           </>
         )}
 
@@ -302,7 +396,12 @@ const styles = StyleSheet.create({
   tokenSymbol: { color: "#F4F7FC", fontWeight: "800", fontSize: 14 },
   tokenRight: { alignItems: "flex-end" },
   tokenPrice: { color: "#F4F7FC", fontSize: 13, fontWeight: "700" },
-  scanCard: { backgroundColor: "#111A2A", borderColor: "#1D2A3D", borderWidth: 1, borderRadius: 13, padding: 15, marginBottom: 11, gap: 7 },
+  scanCard: { backgroundColor: "#111A2A", borderColor: "#1D2A3D", borderWidth: 1, borderRadius: 13, padding: 15, marginTop: 18, marginBottom: 11, gap: 10 },
+  snapshotMetric: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", borderBottomWidth: 1, borderBottomColor: "#26354A", paddingVertical: 8 },
+  errorNotice: { backgroundColor: "#321E25", borderColor: "#70404A", borderWidth: 1, borderRadius: 13, padding: 14, marginTop: 16, gap: 6 },
+  errorTitle: { color: "#FF9A9A", fontWeight: "800", fontSize: 13 },
+  warningNotice: { backgroundColor: "#342B1A", borderColor: "#76613A", borderWidth: 1, borderRadius: 12, padding: 12, marginTop: 8 },
+  warningTitle: { color: "#F0C674", fontWeight: "800", fontSize: 12 },
   rowBetween: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   portfolioCard: { backgroundColor: "#111A2A", borderColor: "#1D2A3D", borderWidth: 1, borderRadius: 14, padding: 17, gap: 15 },
   balance: { color: "#F4F7FC", fontSize: 32, fontWeight: "800" },
