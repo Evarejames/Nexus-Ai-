@@ -19,6 +19,20 @@ type AuthMode = "signin" | "signup";
 type AuthorityEvidence = { status: "known" | "unknown"; value?: boolean; reason?: string; observedAt: string };
 type MintAuthorityResult = { mintAddress: string; evidence: { mintAuthorityRenounced: AuthorityEvidence; freezeAuthorityRenounced: AuthorityEvidence }; source: string; commitment: string; slot: number | null; observedAt: string; disclaimer: string };
 
+type HolderSampleResult = {
+  mintAddress: string;
+  status: "known" | "unknown";
+  reason?: string;
+  sampledTokenAccounts: number;
+  resolvedTokenAccounts: number;
+  sampledSupplyPct: number | null;
+  top10SampledOwnerSupplyPct: number | null;
+  top10HolderPct: null;
+  ownerBalances: Array<{ owner: string; rawAmount: string; sampledSupplyPct: number }>;
+  observedAt: string;
+  limitations?: string[];
+};
+
 type MarketSnapshot = {
   mintAddress: string;
   pairAddress: string;
@@ -149,6 +163,9 @@ export default function App() {
   const [authority, setAuthority] = useState<MintAuthorityResult | null>(null);
   const [authorityBusy, setAuthorityBusy] = useState(false);
   const [authorityError, setAuthorityError] = useState("");
+  const [holderSample, setHolderSample] = useState<HolderSampleResult | null>(null);
+  const [holderBusy, setHolderBusy] = useState(false);
+  const [holderError, setHolderError] = useState("");
 
   useEffect(() => {
     if (!supabase) {
@@ -219,6 +236,31 @@ export default function App() {
       setAuthorityError(error instanceof Error ? error.message : "Authority check failed. Try again.");
     } finally {
       setAuthorityBusy(false);
+    }
+  }
+
+  async function sampleHolders() {
+    if (!supabase) return;
+    const mint = mintAddress.trim();
+    if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) {
+      setHolderError("Enter a valid Solana mint address first.");
+      setHolderSample(null);
+      return;
+    }
+    setHolderBusy(true);
+    setHolderError("");
+    setHolderSample(null);
+    try {
+      const { data, error } = await supabase.functions.invoke("solana-holder-sample", { body: { mintAddress: mint } });
+      if (error) throw error;
+      if (!data || data.mintAddress !== mint || !("top10HolderPct" in data)) {
+        throw new Error("The holder-sampling service returned an unexpected response.");
+      }
+      setHolderSample(data as HolderSampleResult);
+    } catch (error) {
+      setHolderError(error instanceof Error ? error.message : "Holder sample failed. Try again.");
+    } finally {
+      setHolderBusy(false);
     }
   }
 
@@ -375,6 +417,25 @@ export default function App() {
                 ))}
                 <Text style={styles.muted}>Source: {authority.source} · confirmed commitment · slot {authority.slot ?? "unavailable"}</Text>
                 <Text style={styles.noticeBody}>{authority.disclaimer}</Text>
+              </View>
+            )}
+            <TouchableOpacity disabled={holderBusy || !mintAddress.trim()} onPress={sampleHolders}
+              style={[styles.secondaryButton, (holderBusy || !mintAddress.trim()) && styles.buttonDisabled]}>
+              {holderBusy ? <ActivityIndicator color="#65E0BC" /> : <Text style={styles.secondaryButtonText}>Sample largest token holders</Text>}
+            </TouchableOpacity>
+            {!!holderError && <View style={styles.errorNotice}><Text style={styles.errorTitle}>Holder sample failed</Text><Text style={styles.noticeBody}>{holderError}</Text></View>}
+            {holderSample && (
+              <View style={styles.scanCard}>
+                <Text style={styles.tokenSymbol}>Largest-account sample</Text>
+                <View style={styles.snapshotMetric}><Text style={styles.muted}>Sampled token accounts</Text><Text style={styles.tokenPrice}>{holderSample.sampledTokenAccounts}</Text></View>
+                <View style={styles.snapshotMetric}><Text style={styles.muted}>Owners resolved</Text><Text style={styles.tokenPrice}>{holderSample.resolvedTokenAccounts}</Text></View>
+                <View style={styles.snapshotMetric}><Text style={styles.muted}>Sampled supply coverage</Text><Text style={styles.tokenPrice}>{holderSample.sampledSupplyPct === null ? "UNKNOWN" : `${holderSample.sampledSupplyPct.toFixed(2)}%`}</Text></View>
+                <View style={styles.snapshotMetric}><Text style={styles.muted}>Top 10 within resolved sample</Text><Text style={styles.tokenPrice}>{holderSample.top10SampledOwnerSupplyPct === null ? "UNKNOWN" : `${holderSample.top10SampledOwnerSupplyPct.toFixed(2)}%`}</Text></View>
+                <View style={styles.warningNotice}>
+                  <Text style={styles.warningTitle}>True top-10 wallet concentration: UNKNOWN</Text>
+                  <Text style={styles.noticeBody}>The RPC endpoint returns only the largest token accounts, not every account owned by each wallet. This sample is not a complete holder distribution and does not affect the risk gate.</Text>
+                </View>
+                <Text style={styles.muted}>Observed: {new Date(holderSample.observedAt).toLocaleString()}</Text>
               </View>
             )}
             <View style={styles.notice}>
