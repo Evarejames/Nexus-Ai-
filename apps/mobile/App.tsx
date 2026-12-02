@@ -543,11 +543,10 @@ export default function App() {
                   <Text style={styles.tokenSymbol}>Saved risk assessment</Text>
                   <Text style={styles.warningTitle}>{savedAssessment.status}</Text>
                 </View>
-                <Text style={styles.metricValue}>Score {savedAssessment.score}/100</Text>
                 <Text style={styles.errorTitle}>Blocking issues ({savedAssessment.reasons.length})</Text>
                 {savedAssessment.reasons.map((reason, index) => <Text key={index} style={styles.noticeBody}>• {reason}</Text>)}
                 <Text style={styles.muted}>Saved to your account · {new Date(savedAssessment.assessed_at).toLocaleString()}</Text>
-                <Text style={styles.noticeBody}>A saved assessment is not a trade signal. Paper orders remain disabled.</Text>
+                <Text style={styles.noticeBody}>No numeric risk score is displayed because the evidence set is incomplete and the scoring model is not calibrated. This is not a trade signal. Paper orders remain disabled.</Text>
               </View>
             )}
             <TouchableOpacity onPress={generateRiskReport} style={styles.secondaryButton}>
