@@ -3,7 +3,9 @@ export interface PaperPosition {
   mintAddress: string;
   quantity: number;
   entryPriceUsd: number;
+  markPriceUsd: number;
   entryNotionalUsd: number;
+  feeBps: number;
   entryFeeUsd: number;
   stopPriceUsd: number;
   takeProfitPriceUsd: number;
@@ -47,6 +49,24 @@ export type OpenPaperPositionResult =
   | { ok: true; portfolio: PaperPortfolio; position: PaperPosition; riskBudgetUsd: number; estimatedStopLossUsd: number }
   | { ok: false; reason: string };
 
+export function calculateCurrentDailyPnlUsd(portfolio: PaperPortfolio): number {
+  const unrealized = portfolio.positions.reduce((sum, position) => {
+    const markedValue = position.markPriceUsd * position.quantity;
+    const estimatedExitFee = markedValue * position.feeBps / 10_000;
+    return sum + markedValue - position.entryNotionalUsd - position.entryFeeUsd - estimatedExitFee;
+  }, 0);
+  return portfolio.dailyPnlUsd + unrealized;
+}
+
+export function markPaperPosition(portfolio: PaperPortfolio, positionId: string, markPriceUsd: number): PaperPortfolio {
+  if (!validPositive(markPriceUsd)) throw new Error("Mark price must be a finite positive number");
+  if (!portfolio.positions.some(position => position.id === positionId)) throw new Error("Paper position not found");
+  return {
+    ...portfolio,
+    positions: portfolio.positions.map(position => position.id === positionId ? { ...position, markPriceUsd } : position)
+  };
+}
+
 function validPositive(value: number): boolean {
   return Number.isFinite(value) && value > 0;
 }
@@ -74,7 +94,9 @@ export function openPaperPosition(
   if (portfolio.positions.length >= config.maxOpenPositions) {
     return { ok: false, reason: `Maximum of ${config.maxOpenPositions} open positions reached` };
   }
-  if (portfolio.dailyPnlUsd <= -(portfolio.startingBalanceUsd * config.maxDailyLossPct)) {
+  const currentDailyPnlUsd = calculateCurrentDailyPnlUsd(portfolio);
+  const maxDailyLossUsd = portfolio.startingBalanceUsd * config.maxDailyLossPct;
+  if (currentDailyPnlUsd <= -maxDailyLossUsd) {
     return { ok: false, reason: "Daily loss limit reached; new paper orders are disabled" };
   }
   if (!validPositive(portfolio.cashUsd) || !validPositive(portfolio.startingBalanceUsd)) {
@@ -88,12 +110,12 @@ export function openPaperPosition(
   const riskPerUnitUsd = entryPriceUsd - stopExitPriceUsd + entryPriceUsd * feeRate + stopExitPriceUsd * feeRate;
   if (!validPositive(riskPerUnitUsd)) return { ok: false, reason: "Estimated stop-loss cost is invalid" };
 
-  const equityUsd = portfolio.cashUsd + portfolio.positions.reduce((sum, p) => sum + p.entryNotionalUsd, 0);
+  const equityUsd = portfolio.cashUsd + portfolio.positions.reduce((sum, p) => sum + p.markPriceUsd * p.quantity, 0);
   const riskBudgetUsd = equityUsd * config.riskPerTradePct;
   const riskSizedQuantity = riskBudgetUsd / riskPerUnitUsd;
   const totalExposureForMint = portfolio.positions
     .filter(p => p.mintAddress === request.mintAddress)
-    .reduce((sum, p) => sum + p.entryNotionalUsd, 0);
+    .reduce((sum, p) => sum + p.markPriceUsd * p.quantity, 0);
   const tokenExposureCapacityUsd = Math.max(0, equityUsd * config.maxTokenExposurePct - totalExposureForMint);
   const cashCapacityUsd = portfolio.cashUsd / (1 + feeRate);
   const notionalUsd = Math.min(
@@ -111,12 +133,18 @@ export function openPaperPosition(
     return { ok: false, reason: "Calculated stop-loss risk exceeds the configured risk budget" };
   }
 
+  if (currentDailyPnlUsd - estimatedStopLossUsd < -maxDailyLossUsd) {
+    return { ok: false, reason: "This order could breach the remaining daily loss limit if its stop is hit" };
+  }
+
   const position: PaperPosition = {
     id: request.positionId,
     mintAddress: request.mintAddress,
     quantity,
     entryPriceUsd,
+    markPriceUsd: entryPriceUsd,
     entryNotionalUsd: notionalUsd,
+    feeBps: request.feeBps,
     entryFeeUsd,
     stopPriceUsd: request.stopPriceUsd,
     takeProfitPriceUsd: request.takeProfitPriceUsd,
