@@ -222,17 +222,20 @@ export default function App() {
     let active = true;
     setPortfolioBusy(true);
     setPortfolioError("");
-    supabase.rpc("get_paper_portfolio").then(({ data, error }) => {
-      if (error) throw error;
-      if (active) setPaperPortfolio(data as PaperPortfolioData);
-    }).catch(error => {
-      if (active) {
-        setPaperPortfolio(null);
-        setPortfolioError(error instanceof Error ? error.message : "Could not load your paper portfolio.");
+    void (async () => {
+      try {
+        const { data, error } = await supabase.rpc("get_paper_portfolio");
+        if (error) throw error;
+        if (active) setPaperPortfolio(data as PaperPortfolioData);
+      } catch (error) {
+        if (active) {
+          setPaperPortfolio(null);
+          setPortfolioError(error instanceof Error ? error.message : "Could not load your paper portfolio.");
+        }
+      } finally {
+        if (active) setPortfolioBusy(false);
       }
-    }).finally(() => {
-      if (active) setPortfolioBusy(false);
-    });
+    })();
     return () => { active = false; };
   }, [session?.user.id]);
 
