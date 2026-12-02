@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildRiskEvidenceReport } from "../apps/mobile/src/lib/risk-report";
+import { buildRiskEvidenceReport } from "../src/core/risk-report";
 
 const now = new Date("2026-12-02T12:00:00.000Z");
 const market = {
