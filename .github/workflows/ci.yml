@@ -14,7 +14,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install
+      - run: npm install --no-package-lock
       - name: Report dependency audit findings
         run: |
           npm audit --json > /tmp/nexus-core-audit.json || true
