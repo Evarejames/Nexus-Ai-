@@ -1,13 +1,18 @@
 {
   "expo": {
     "name": "NEXUS AI",
-    "slug": "nexus-ai",
+    "slug": "eva",
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
     "android": {
       "package": "com.nexusai.trading"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "8914ef0e-0ead-462b-84bd-a4e2730e751b"
+      }
     }
   }
 }
