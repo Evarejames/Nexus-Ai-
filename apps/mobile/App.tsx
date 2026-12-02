@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  AppState,
   SafeAreaView,
   ScrollView,
   StatusBar,
@@ -53,6 +54,25 @@ type HolderSampleResult = {
   limitations?: string[];
 };
 
+type TrendingToken = {
+  mintAddress: string;
+  name: string;
+  symbol: string;
+  priceUsd: number | null;
+  liquidityUsd: number | null;
+  volume24hUsd: number | null;
+  marketCapUsd: number | null;
+  priceChange24hPct: number | null;
+  buys24h: number | null;
+  sells24h: number | null;
+  pairAddress: string;
+  dexId: string | null;
+  pairCreatedAt: number | null;
+  url: string | null;
+  imageUrl: string | null;
+  discoverySignals: string[];
+};
+
 type MarketSnapshot = {
   mintAddress: string;
   pairAddress: string;
@@ -67,12 +87,6 @@ type MarketSnapshot = {
   observedAt: string;
   missingFields: string[];
 };
-
-const demoTokens = [
-  { symbol: "BONK", name: "Bonk", price: "$0.000021", change: "+4.8%", risk: "DEMO ONLY" },
-  { symbol: "WIF", name: "dogwifhat", price: "$1.42", change: "-1.2%", risk: "DEMO ONLY" },
-  { symbol: "JUP", name: "Jupiter", price: "$0.78", change: "+2.1%", risk: "DEMO ONLY" }
-];
 
 function formatUsd(value: number): string {
   return value < 0.0001 ? `${value.toFixed(10)}` : value.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 6 });
@@ -178,6 +192,10 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(true);
   const [mintAddress, setMintAddress] = useState("");
   const [snapshot, setSnapshot] = useState<MarketSnapshot | null>(null);
+  const [trendingTokens, setTrendingTokens] = useState<TrendingToken[]>([]);
+  const [trendingBusy, setTrendingBusy] = useState(false);
+  const [trendingError, setTrendingError] = useState("");
+  const [trendingUpdatedAt, setTrendingUpdatedAt] = useState<string | null>(null);
   const [scannerBusy, setScannerBusy] = useState(false);
   const [scannerError, setScannerError] = useState("");
   const [authority, setAuthority] = useState<MintAuthorityResult | null>(null);
@@ -240,6 +258,38 @@ export default function App() {
       }
     })();
     return () => { active = false; };
+  }, [session?.user.id]);
+
+  async function loadTrendingTokens() {
+    if (!supabase || !session) return;
+    setTrendingBusy(true);
+    setTrendingError("");
+    try {
+      const { data, error } = await supabase.functions.invoke("trending-tokens", { body: {} });
+      if (error) throw error;
+      if (!Array.isArray(data?.data)) throw new Error("The discovery service returned an unexpected response.");
+      setTrendingTokens(data.data as TrendingToken[]);
+      setTrendingUpdatedAt(typeof data.observedAt === "string" ? data.observedAt : new Date().toISOString());
+    } catch (error) {
+      setTrendingError(error instanceof Error ? error.message : "Could not load live token discovery.");
+    } finally {
+      setTrendingBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!session || !supabase) return;
+    void loadTrendingTokens();
+    const timer = setInterval(() => {
+      if (AppState.currentState === "active") void loadTrendingTokens();
+    }, 30000);
+    const subscription = AppState.addEventListener("change", state => {
+      if (state === "active") void loadTrendingTokens();
+    });
+    return () => {
+      clearInterval(timer);
+      subscription.remove();
+    };
   }, [session?.user.id]);
 
   async function scanToken() {
@@ -420,23 +470,38 @@ export default function App() {
               </View>
             )}
             <View style={styles.notice}>
-              <Text style={styles.noticeTitle}>MVP safety status</Text>
-              <Text style={styles.noticeBody}>Paper trading only. Market values shown below are illustrative placeholders, not live prices or trade recommendations.</Text>
+              <Text style={styles.noticeTitle}>Live market feed</Text>
+              <Text style={styles.noticeBody}>Automatically discovers Solana tokens from recent DexScreener profiles and boost feeds. Boosts are paid visibility, not proof of quality or safety. Paper trading only.</Text>
             </View>
-            <Text style={styles.sectionTitle}>Watchlist preview</Text>
-            {demoTokens.map(token => (
-              <View key={token.symbol} style={styles.tokenRow}>
-                <View style={styles.tokenIcon}><Text style={styles.tokenInitial}>{token.symbol[0]}</Text></View>
+            <View style={styles.rowBetween}>
+              <Text style={styles.sectionTitle}>Discovered Solana tokens</Text>
+              <TouchableOpacity onPress={loadTrendingTokens} disabled={trendingBusy}>
+                <Text style={styles.secondaryButtonText}>{trendingBusy ? "Updating…" : "Refresh"}</Text>
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.muted}>
+              {trendingUpdatedAt ? "Updated " + new Date(trendingUpdatedAt).toLocaleTimeString() + " · refreshes every 30 seconds" : "Waiting for first live update…"}
+            </Text>
+            {!!trendingError && <View style={styles.errorNotice}><Text style={styles.errorTitle}>Live feed update failed</Text><Text style={styles.noticeBody}>{trendingError}</Text><Text style={styles.muted}>Previously loaded prices are retained; check their timestamp before relying on them.</Text></View>}
+            {trendingBusy && trendingTokens.length === 0 && <ActivityIndicator color="#65E0BC" />}
+            {!trendingBusy && trendingTokens.length === 0 && !trendingError && <Text style={styles.muted}>No matching Solana market pairs were returned by the discovery feeds.</Text>}
+            {trendingTokens.map(token => (
+              <TouchableOpacity key={token.mintAddress} style={styles.tokenRow} onPress={() => { setMintAddress(token.mintAddress); setTab("Scanner"); }}>
+                <View style={styles.tokenIcon}><Text style={styles.tokenInitial}>{token.symbol.slice(0, 1)}</Text></View>
                 <View style={styles.tokenInfo}>
                   <Text style={styles.tokenSymbol}>{token.symbol}</Text>
-                  <Text style={styles.muted}>{token.name} · {token.risk}</Text>
+                  <Text style={styles.muted} numberOfLines={1}>{token.name} · {token.dexId ?? "DEX"} · {token.discoverySignals.join(", ")}</Text>
+                  <Text style={styles.small}>Liquidity {formatOptionalUsd(token.liquidityUsd)} · Vol {formatOptionalUsd(token.volume24hUsd)}</Text>
                 </View>
                 <View style={styles.tokenRight}>
-                  <Text style={styles.tokenPrice}>{token.price}</Text>
-                  <Text style={styles.small}>{token.change}</Text>
+                  <Text style={styles.tokenPrice}>{token.priceUsd === null ? "Unavailable" : formatUsd(token.priceUsd)}</Text>
+                  <Text style={[styles.small, token.priceChange24hPct !== null && token.priceChange24hPct < 0 ? styles.errorTitle : styles.demoText]}>
+                    {token.priceChange24hPct === null ? "24h n/a" : (token.priceChange24hPct > 0 ? "+" : "") + token.priceChange24hPct.toFixed(2) + "%"}
+                  </Text>
                 </View>
-              </View>
+              </TouchableOpacity>
             ))}
+            <Text style={styles.muted}>Feed ranking uses 24h volume among discovered candidates. It is not DexScreener's proprietary trending rank and does not screen out scams.</Text>
           </>
         )}
 
