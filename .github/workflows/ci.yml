@@ -11,15 +11,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Report dependency audit findings
-        run: |
-          npm audit --json > /tmp/nexus-core-audit.json || true
-          node -e 'const a=require("/tmp/nexus-core-audit.json"); for (const [name,v] of Object.entries(a.vulnerabilities||{})) console.log(JSON.stringify({package:name,severity:v.severity,range:v.range,fixAvailable:v.fixAvailable,via:v.via.map(x=>typeof x==="string"?x:{title:x.title,url:x.url,range:x.range})})); console.log("CORE_AUDIT_TOTALS",JSON.stringify(a.metadata?.vulnerabilities||{}))'
-      - run: npx --yes --package vitest@4.1.12 vitest run
-      - run: npx --yes --package typescript@5.9.3 tsc --noEmit
+      - run: pnpm install --no-frozen-lockfile
+      - name: Audit core dependencies
+        run: pnpm audit || true
+      - run: pnpm test
+      - run: pnpm typecheck
 
   mobile:
     runs-on: ubuntu-latest
