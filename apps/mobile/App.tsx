@@ -16,6 +16,24 @@ import { buildRiskEvidenceReport } from "../../src/core/risk-report";
 
 type Tab = "Overview" | "Scanner" | "Portfolio";
 type AuthMode = "signin" | "signup";
+type PaperPortfolioData = {
+  account: null | {
+    starting_balance_usd: string;
+    cash_balance_usd: string;
+    realized_pnl_usd: string;
+    daily_realized_pnl_usd: string;
+    daily_reset_at: string;
+  };
+  open_positions: Array<{
+    id: string;
+    mint_address: string;
+    quantity: string;
+    average_entry_price_usd: string | null;
+    realized_pnl_usd: string;
+    opened_at: string;
+  }>;
+  as_of: string;
+};
 
 type AuthorityEvidence = { status: "known" | "unknown"; value?: boolean; reason?: string; observedAt: string };
 type MintAuthorityResult = { mintAddress: string; evidence: { mintAuthorityRenounced: AuthorityEvidence; freezeAuthorityRenounced: AuthorityEvidence }; source: string; commitment: string; slot: number | null; observedAt: string; disclaimer: string };
@@ -169,6 +187,9 @@ export default function App() {
   const [holderBusy, setHolderBusy] = useState(false);
   const [holderError, setHolderError] = useState("");
   const [riskReport, setRiskReport] = useState<ReturnType<typeof buildRiskEvidenceReport> | null>(null);
+  const [paperPortfolio, setPaperPortfolio] = useState<PaperPortfolioData | null>(null);
+  const [portfolioBusy, setPortfolioBusy] = useState(false);
+  const [portfolioError, setPortfolioError] = useState("");
 
   useEffect(() => {
     if (!supabase) {
@@ -191,6 +212,29 @@ export default function App() {
       listener.subscription.unsubscribe();
     };
   }, []);
+
+  useEffect(() => {
+    if (!session || !supabase) {
+      setPaperPortfolio(null);
+      setPortfolioError("");
+      return;
+    }
+    let active = true;
+    setPortfolioBusy(true);
+    setPortfolioError("");
+    supabase.rpc("get_paper_portfolio").then(({ data, error }) => {
+      if (error) throw error;
+      if (active) setPaperPortfolio(data as PaperPortfolioData);
+    }).catch(error => {
+      if (active) {
+        setPaperPortfolio(null);
+        setPortfolioError(error instanceof Error ? error.message : "Could not load your paper portfolio.");
+      }
+    }).finally(() => {
+      if (active) setPortfolioBusy(false);
+    });
+    return () => { active = false; };
+  }, [session?.user.id]);
 
   async function scanToken() {
     if (!supabase) return;
@@ -333,11 +377,18 @@ export default function App() {
             <Text style={styles.heading}>Market overview</Text>
             <Text style={styles.description}>A disciplined view of market activity. No live trades are enabled.</Text>
             <View style={styles.metricsGrid}>
-              <Metric label="Virtual balance" value="$100.00" detail="Demo starting balance" />
-              <Metric label="Open positions" value="0" detail="Paper positions only" />
-              <Metric label="Daily P&L" value="$0.00" detail="After simulated costs" />
-              <Metric label="Risk status" value="SAFE" detail="No active exposure" />
+              <Metric label="Cash balance" value={portfolioBusy ? "Loading…" : paperPortfolio?.account ? formatOptionalUsd(Number(paperPortfolio.account.cash_balance_usd)) : "Unavailable"} detail="Persistent virtual funds" />
+              <Metric label="Open positions" value={portfolioBusy ? "…" : String(paperPortfolio?.open_positions.length ?? 0)} detail="Stored paper positions" />
+              <Metric label="Daily realized P&L" value={paperPortfolio?.account ? formatOptionalUsd(Number(paperPortfolio.account.daily_realized_pnl_usd)) : "Unavailable"} detail="Simulated results only" />
+              <Metric label="Risk status" value="BLOCKED" detail="Order execution not enabled" />
             </View>
+            {!!portfolioError && <View style={styles.errorNotice}><Text style={styles.errorTitle}>Portfolio could not load</Text><Text style={styles.noticeBody}>{portfolioError}</Text></View>}
+            {!portfolioBusy && !portfolioError && !paperPortfolio?.account && (
+              <View style={styles.warningNotice}>
+                <Text style={styles.warningTitle}>Virtual account not found</Text>
+                <Text style={styles.noticeBody}>A new account receives its virtual starting balance when registration completes. Sign out and create an account if you registered before this feature was installed.</Text>
+              </View>
+            )}
             <View style={styles.notice}>
               <Text style={styles.noticeTitle}>MVP safety status</Text>
               <Text style={styles.noticeBody}>Paper trading only. Market values shown below are illustrative placeholders, not live prices or trade recommendations.</Text>
@@ -485,13 +536,29 @@ export default function App() {
             <Text style={styles.heading}>Paper portfolio</Text>
             <Text style={styles.description}>No orders have been placed. Real execution is deliberately disabled.</Text>
             <View style={styles.portfolioCard}>
-              <Text style={styles.muted}>Virtual equity</Text>
-              <Text style={styles.balance}>$100.00</Text>
+              <Text style={styles.muted}>Starting virtual balance</Text>
+              <Text style={styles.balance}>{paperPortfolio?.account ? formatOptionalUsd(Number(paperPortfolio.account.starting_balance_usd)) : portfolioBusy ? "Loading…" : "Unavailable"}</Text>
               <View style={styles.divider} />
-              <View style={styles.rowBetween}><Text style={styles.muted}>Realized P&L</Text><Text style={styles.tokenPrice}>$0.00</Text></View>
-              <View style={styles.rowBetween}><Text style={styles.muted}>Unrealized P&L</Text><Text style={styles.tokenPrice}>$0.00</Text></View>
-              <View style={styles.rowBetween}><Text style={styles.muted}>Maximum daily loss</Text><Text style={styles.tokenPrice}>2% (planned)</Text></View>
+              <View style={styles.rowBetween}><Text style={styles.muted}>Available cash</Text><Text style={styles.tokenPrice}>{paperPortfolio?.account ? formatOptionalUsd(Number(paperPortfolio.account.cash_balance_usd)) : "Unavailable"}</Text></View>
+              <View style={styles.rowBetween}><Text style={styles.muted}>Lifetime realized P&L</Text><Text style={styles.tokenPrice}>{paperPortfolio?.account ? formatOptionalUsd(Number(paperPortfolio.account.realized_pnl_usd)) : "Unavailable"}</Text></View>
+              <View style={styles.rowBetween}><Text style={styles.muted}>Daily realized P&L</Text><Text style={styles.tokenPrice}>{paperPortfolio?.account ? formatOptionalUsd(Number(paperPortfolio.account.daily_realized_pnl_usd)) : "Unavailable"}</Text></View>
+              <View style={styles.rowBetween}><Text style={styles.muted}>Maximum daily loss</Text><Text style={styles.tokenPrice}>2% (configured in core)</Text></View>
             </View>
+            {!!portfolioError && <View style={styles.errorNotice}><Text style={styles.errorTitle}>Portfolio could not load</Text><Text style={styles.noticeBody}>{portfolioError}</Text></View>}
+            <Text style={styles.sectionTitle}>Open positions</Text>
+            {portfolioBusy && <ActivityIndicator color="#65E0BC" />}
+            {!portfolioBusy && (paperPortfolio?.open_positions.length ?? 0) === 0 && (
+              <Text style={styles.muted}>No open paper positions are recorded.</Text>
+            )}
+            {paperPortfolio?.open_positions.map(position => (
+              <View key={position.id} style={styles.tokenRow}>
+                <View style={styles.tokenInfo}>
+                  <Text style={styles.tokenSymbol}>{position.mint_address.slice(0, 8)}…{position.mint_address.slice(-6)}</Text>
+                  <Text style={styles.muted}>Quantity {position.quantity} · Opened {new Date(position.opened_at).toLocaleDateString()}</Text>
+                </View>
+                <Text style={styles.tokenPrice}>{position.average_entry_price_usd ? formatUsd(Number(position.average_entry_price_usd)) : "Entry unavailable"}</Text>
+              </View>
+            )}
             <View style={styles.notice}>
               <Text style={styles.noticeTitle}>No live wallet connected</Text>
               <Text style={styles.noticeBody}>NEXUS AI will not request or store seed phrases or private keys.</Text>
