@@ -34,7 +34,7 @@ The database migration `20261202150000_paper_exit_monitoring_rpc.sql` adds an au
 - A stop triggers when the latest fresh quote is at or below the stop; a target triggers when it is at or above the target.
 - The simulated sell fills at the latest available quote less modeled adverse slippage. A gap through a stop or target does **not** receive the stored trigger price.
 - Quotes older than 60 seconds are skipped. Missing liquidity or a failed execution guard blocks the simulated close rather than fabricating a fill.
-- Position and account rows are locked during close; the close RPC rechecks status and trigger condition and writes the close reason to the trade event.
+- The monitor and close RPC lock the account before the position, recheck status and trigger condition, and write the close reason to the trade event. This consistent lock order reduces manual-close/monitor deadlock risk.
 - This is **foreground-only monitoring**. It does not run when the app is closed, suspended, or offline. No background scheduler/worker is configured.
 - The pool-liquidity slippage proxy remains an approximation, not a DEX executable quote.
 
