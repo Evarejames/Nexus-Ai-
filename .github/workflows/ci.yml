@@ -49,5 +49,7 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
+      - name: Resolve Edge Function npm imports
+        run: deno install --no-lock
       - name: Type-check Supabase Edge Functions
         run: deno check --no-lock supabase/functions/*/index.ts
