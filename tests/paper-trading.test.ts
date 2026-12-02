@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  calculateCurrentDailyPnlUsd,
   closePaperPosition,
   DEFAULT_PAPER_CONFIG,
+  markPaperPosition,
   openPaperPosition,
   type PaperPortfolio
 } from "../src/core/paper-trading";
@@ -76,6 +78,18 @@ describe("paper trading engine", () => {
       DEFAULT_PAPER_CONFIG
     );
     expect(lossLimited.ok).toBe(false);
+  });
+
+  it("includes unrealized losses and planned stop risk in the daily loss guard", () => {
+    const opened = openPaperPosition(portfolio, request());
+    if (!opened.ok) throw new Error("Expected position to open");
+    const markedDown = markPaperPosition(opened.portfolio, "paper-1", 5);
+    expect(calculateCurrentDailyPnlUsd(markedDown)).toBeLessThan(-2);
+    const blocked = openPaperPosition(
+      markedDown,
+      request({ positionId: "paper-2", mintAddress: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" })
+    );
+    expect(blocked.ok).toBe(false);
   });
 
   it("closes a paper position and accounts for entry fee, exit fee and slippage", () => {
