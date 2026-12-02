@@ -46,14 +46,20 @@ const payload = {
 };
 
 describe("normalizeDexScreenerToken", () => {
-  it("selects the highest-liquidity matching Solana pair", () => {
+  it("selects the highest-liquidity matching Solana pair without mislabeling pair age", () => {
     const result = normalizeDexScreenerToken(mint, payload, now);
     expect(result?.pairAddress).toBe("best-pair");
     expect(result?.priceUsd).toBe(1.5);
     expect(result?.liquidityUsd).toBe(9000);
     expect(result?.marketCapUsd).toBe(250000);
-    expect(result?.tokenAgeMinutes).toBe(180);
-    expect(result?.missingFields).toEqual([]);
+    expect(result?.tokenAgeMinutes).toBeNull();
+    expect(result?.missingFields).toContain("tokenAgeMinutes");
+  });
+
+  it("keeps token age unknown even when pairCreatedAt is present and in the past", () => {
+    const result = normalizeDexScreenerToken(mint, payload, now);
+    expect(result?.tokenAgeMinutes).toBeNull();
+    expect(result?.missingFields).toContain("tokenAgeMinutes");
   });
 
   it("rejects non-Solana and non-matching pairs", () => {
