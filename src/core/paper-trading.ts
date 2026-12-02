@@ -76,6 +76,14 @@ export function openPaperPosition(
   request: OpenPaperPositionRequest,
   config: PaperTradingConfig = DEFAULT_PAPER_CONFIG
 ): OpenPaperPositionResult {
+  if (
+    !Number.isFinite(config.riskPerTradePct) || config.riskPerTradePct <= 0 || config.riskPerTradePct > 0.01 ||
+    !Number.isInteger(config.maxOpenPositions) || config.maxOpenPositions < 1 || config.maxOpenPositions > 2 ||
+    !Number.isFinite(config.maxDailyLossPct) || config.maxDailyLossPct <= 0 || config.maxDailyLossPct > 0.02 ||
+    !Number.isFinite(config.maxTokenExposurePct) || config.maxTokenExposurePct <= 0 || config.maxTokenExposurePct > 0.10
+  ) {
+    return { ok: false, reason: "Paper risk configuration exceeds the hard safety limits" };
+  }
   if (request.riskAssessmentStatus !== "PASS") {
     return { ok: false, reason: "Risk engine did not return PASS; paper order rejected" };
   }
