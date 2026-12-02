@@ -53,3 +53,25 @@ The first release is intended for personal use and later commercial SaaS validat
 ## Status
 
 This repository is the working home for NEXUS AI. The initial implementation should remain small, auditable, and usable without an AI service.
+
+## Market snapshot endpoint (MVP)
+
+The Supabase Edge Function at `supabase/functions/market-snapshot/index.ts` fetches a token's pair data from DexScreener and normalizes the most liquid matching Solana pair. It returns the source timestamp and explicitly lists missing metrics.
+
+Deploy after creating a Supabase project and linking this repository:
+
+```bash
+supabase login
+supabase link --project-ref YOUR_PROJECT_REF
+supabase functions deploy market-snapshot
+```
+
+The function expects an authenticated Supabase user JWT (keep JWT verification enabled). From the mobile app, call it through the Supabase client:
+
+```ts
+const { data, error } = await supabase.functions.invoke("market-snapshot", {
+  body: { mintAddress: "SOLANA_TOKEN_MINT_ADDRESS" }
+});
+```
+
+Do not put a service-role key in the mobile app. The function is a market-data transport layer only: it does not verify holder concentration, mint/freeze authority, LP locks, token safety, or trading eligibility. A successful response is not a trade signal. Provider limits, incomplete pair data, and delayed prices must be handled by the client as unavailable or incomplete data.
