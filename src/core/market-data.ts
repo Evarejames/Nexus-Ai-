@@ -79,6 +79,8 @@ export function normalizeDexScreenerToken(
   );
 
   const pair = candidates[0];
+  if (!pair) return null;
+
   const liquidityUsd = finiteNumber(pair.liquidity?.usd);
   const volume24hUsd = finiteNumber(pair.volume?.h24);
   const marketCapUsd = finiteNumber(pair.marketCap) ?? finiteNumber(pair.fdv);
