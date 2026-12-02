@@ -25,6 +25,7 @@ type HolderSampleResult = {
   reason?: string;
   sampledTokenAccounts: number;
   resolvedTokenAccounts: number;
+  ownerResolutionStatus?: "complete" | "partial" | "none";
   sampledSupplyPct: number | null;
   top10SampledOwnerSupplyPct: number | null;
   top10HolderPct: null;
@@ -429,6 +430,7 @@ export default function App() {
                 <Text style={styles.tokenSymbol}>Largest-account sample</Text>
                 <View style={styles.snapshotMetric}><Text style={styles.muted}>Sampled token accounts</Text><Text style={styles.tokenPrice}>{holderSample.sampledTokenAccounts}</Text></View>
                 <View style={styles.snapshotMetric}><Text style={styles.muted}>Owners resolved</Text><Text style={styles.tokenPrice}>{holderSample.resolvedTokenAccounts}</Text></View>
+                <View style={styles.snapshotMetric}><Text style={styles.muted}>Owner resolution</Text><Text style={styles.tokenPrice}>{holderSample.ownerResolutionStatus?.toUpperCase() ?? "UNKNOWN"}</Text></View>
                 <View style={styles.snapshotMetric}><Text style={styles.muted}>Sampled supply coverage</Text><Text style={styles.tokenPrice}>{holderSample.sampledSupplyPct === null ? "UNKNOWN" : `${holderSample.sampledSupplyPct.toFixed(2)}%`}</Text></View>
                 <View style={styles.snapshotMetric}><Text style={styles.muted}>Top 10 within resolved sample</Text><Text style={styles.tokenPrice}>{holderSample.top10SampledOwnerSupplyPct === null ? "UNKNOWN" : `${holderSample.top10SampledOwnerSupplyPct.toFixed(2)}%`}</Text></View>
                 <View style={styles.warningNotice}>
