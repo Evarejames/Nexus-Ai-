@@ -41,3 +41,13 @@ jobs:
           npm audit --json > /tmp/nexus-mobile-audit.json || true
           node -e 'const a=require("/tmp/nexus-mobile-audit.json"); for (const [name,v] of Object.entries(a.vulnerabilities||{})) console.log(JSON.stringify({package:name,severity:v.severity,range:v.range,fixAvailable:v.fixAvailable,via:v.via.map(x=>typeof x==="string"?x:{title:x.title,url:x.url,range:x.range})})); console.log("MOBILE_AUDIT_TOTALS",JSON.stringify(a.metadata?.vulnerabilities||{}))'
       - run: npx tsc --noEmit
+
+  edge-functions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check Supabase Edge Functions
+        run: deno check --no-lock supabase/functions/*/index.ts
