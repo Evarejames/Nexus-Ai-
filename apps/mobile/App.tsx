@@ -16,6 +16,9 @@ import { supabase } from "./src/lib/supabase";
 type Tab = "Overview" | "Scanner" | "Portfolio";
 type AuthMode = "signin" | "signup";
 
+type AuthorityEvidence = { status: "known" | "unknown"; value?: boolean; reason?: string; observedAt: string };
+type MintAuthorityResult = { mintAddress: string; evidence: { mintAuthorityRenounced: AuthorityEvidence; freezeAuthorityRenounced: AuthorityEvidence }; source: string; commitment: string; slot: number | null; observedAt: string; disclaimer: string };
+
 type MarketSnapshot = {
   mintAddress: string;
   pairAddress: string;
@@ -143,6 +146,9 @@ export default function App() {
   const [snapshot, setSnapshot] = useState<MarketSnapshot | null>(null);
   const [scannerBusy, setScannerBusy] = useState(false);
   const [scannerError, setScannerError] = useState("");
+  const [authority, setAuthority] = useState<MintAuthorityResult | null>(null);
+  const [authorityBusy, setAuthorityBusy] = useState(false);
+  const [authorityError, setAuthorityError] = useState("");
 
   useEffect(() => {
     if (!supabase) {
@@ -190,6 +196,29 @@ export default function App() {
       setScannerError(error instanceof Error ? error.message : "Market-data request failed. Try again.");
     } finally {
       setScannerBusy(false);
+    }
+  }
+
+  async function checkAuthorities() {
+    if (!supabase) return;
+    const mint = mintAddress.trim();
+    if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) {
+      setAuthorityError("Enter a valid Solana mint address first.");
+      setAuthority(null);
+      return;
+    }
+    setAuthorityBusy(true);
+    setAuthorityError("");
+    setAuthority(null);
+    try {
+      const { data, error } = await supabase.functions.invoke("solana-mint-authority", { body: { mintAddress: mint } });
+      if (error) throw error;
+      if (!data?.evidence || data.mintAddress !== mint) throw new Error("The authority service returned an unexpected response.");
+      setAuthority(data as MintAuthorityResult);
+    } catch (error) {
+      setAuthorityError(error instanceof Error ? error.message : "Authority check failed. Try again.");
+    } finally {
+      setAuthorityBusy(false);
     }
   }
 
@@ -327,6 +356,27 @@ export default function App() {
                 )}
               </View>
             )}
+            <TouchableOpacity disabled={authorityBusy || !mintAddress.trim()} onPress={checkAuthorities}
+              style={[styles.secondaryButton, (authorityBusy || !mintAddress.trim()) && styles.buttonDisabled]}>
+              {authorityBusy ? <ActivityIndicator color="#65E0BC" /> : <Text style={styles.secondaryButtonText}>Check mint & freeze authorities</Text>}
+            </TouchableOpacity>
+            {!!authorityError && <View style={styles.errorNotice}><Text style={styles.errorTitle}>Authority check failed</Text><Text style={styles.noticeBody}>{authorityError}</Text></View>}
+            {authority && (
+              <View style={styles.scanCard}>
+                <Text style={styles.tokenSymbol}>On-chain authority evidence</Text>
+                {([
+                  ["Mint authority revoked", authority.evidence.mintAuthorityRenounced],
+                  ["Freeze authority revoked", authority.evidence.freezeAuthorityRenounced]
+                ] as [string, AuthorityEvidence][]).map(([label, evidence]) => (
+                  <View key={label} style={styles.snapshotMetric}>
+                    <Text style={styles.muted}>{label}</Text>
+                    <Text style={styles.tokenPrice}>{evidence.status !== "known" ? "UNKNOWN" : evidence.value ? "YES" : "NO"}</Text>
+                  </View>
+                ))}
+                <Text style={styles.muted}>Source: {authority.source} · confirmed commitment · slot {authority.slot ?? "unavailable"}</Text>
+                <Text style={styles.noticeBody}>{authority.disclaimer}</Text>
+              </View>
+            )}
             <View style={styles.notice}>
               <Text style={styles.noticeTitle}>Important limitation</Text>
               <Text style={styles.noticeBody}>A valid market pair does not prove a token is safe. Holder concentration, mint/freeze authorities, liquidity locks and verified contract risks are not checked by this endpoint. No trade signal is generated.</Text>
@@ -418,6 +468,8 @@ const styles = StyleSheet.create({
   authMessage: { color: "#F0C674", fontSize: 12, lineHeight: 18, marginBottom: 12 },
   primaryButton: { backgroundColor: "#65E0BC", padding: 15, borderRadius: 12, alignItems: "center", marginTop: 4 },
   primaryButtonText: { color: "#08111C", fontWeight: "800", fontSize: 14 },
+  secondaryButton: { borderColor: "#65E0BC", borderWidth: 1, padding: 14, borderRadius: 12, alignItems: "center", marginTop: 10 },
+  secondaryButtonText: { color: "#65E0BC", fontWeight: "800", fontSize: 13 },
   buttonDisabled: { opacity: 0.45 },
   switchAuth: { color: "#65E0BC", fontSize: 12, textAlign: "center", marginTop: 18, fontWeight: "700" },
   signOutButton: { borderColor: "#314157", borderWidth: 1, borderRadius: 9, paddingHorizontal: 10, paddingVertical: 6 },
