@@ -130,13 +130,17 @@ Deno.serve(async (request: Request) => {
     const top10Sampled = [...ownerBalances.values()]
       .sort((a, b) => a === b ? 0 : a > b ? -1 : 1)
       .slice(0, 10).reduce((sum, amount) => sum + amount, 0n);
+    const ownerResolutionStatus = resolvedCount === largest.length
+      ? "complete" : resolvedCount > 0 ? "partial" : "none";
 
     return respond(200, {
-      mintAddress, status: "known",
+      mintAddress, status: resolvedCount > 0 ? "known" : "unknown",
+      reason: resolvedCount === 0 ? "no_token_account_owners_resolved" : undefined,
       sampledTokenAccounts: largest.length,
       resolvedTokenAccounts: resolvedCount,
+      ownerResolutionStatus,
       sampledSupplyPct: pct(sampledTotal),
-      top10SampledOwnerSupplyPct: pct(top10Sampled),
+      top10SampledOwnerSupplyPct: resolvedCount > 0 ? pct(top10Sampled) : null,
       // Deliberately null: the largest-account RPC sample cannot enumerate
       // every token account belonging to each owner wallet.
       top10HolderPct: null,
