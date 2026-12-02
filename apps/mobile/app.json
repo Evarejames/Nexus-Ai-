@@ -1,0 +1,13 @@
+{
+  "expo": {
+    "name": "NEXUS AI",
+    "slug": "nexus-ai",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": true,
+    "android": {
+      "package": "com.nexusai.trading"
+    }
+  }
+}
