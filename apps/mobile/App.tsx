@@ -117,8 +117,7 @@ function AuthScreen({ configured }: { configured: boolean }) {
 
   async function submit() {
     if (!supabase) return;
-    setMessage("");
-    setBusy(true);
+    setMessage("");    setBusy(true);
     try {
       const result = mode === "signin"
         ? await supabase.auth.signInWithPassword({ email: email.trim(), password })
@@ -214,6 +213,7 @@ export default function App() {
   const [positionMarks, setPositionMarks] = useState<Record<string, PositionMark>>({});
   const [portfolioBusy, setPortfolioBusy] = useState(false);
   const [portfolioError, setPortfolioError] = useState("");
+  const [exitMonitorStatus, setExitMonitorStatus] = useState("Exit monitoring runs every 30 seconds while this app is open. Background monitoring is not enabled.");
 
   useEffect(() => {
     if (!supabase) {
@@ -237,8 +237,7 @@ export default function App() {
     };
   }, []);
 
-  useEffect(() => {
-    if (!session || !supabase) {
+  useEffect(() => {    if (!session || !supabase) {
       setPaperPortfolio(null);
       setPortfolioError("");
       return;
@@ -317,6 +316,26 @@ export default function App() {
           for (const result of results) if (result) next[result[0]] = result[1];
           return next;
         });
+        try {
+          const { data: exitData, error: exitError } = await supabase!.rpc("process_paper_exits");
+          if (exitError) throw exitError;
+          const closedCount = Number((exitData as { closed?: number } | null)?.closed ?? 0);
+          if (active) {
+            setExitMonitorStatus(
+              closedCount > 0
+                ? `Exit monitor closed ${closedCount} position(s) at the latest available quote.`
+                : "Exit monitor checked open positions. No stop or target was triggered."
+            );
+          }
+          if (active && closedCount > 0) {
+            const { data: refreshedPortfolio, error: refreshError } = await supabase!.rpc("get_paper_portfolio");
+            if (!refreshError && active) setPaperPortfolio(refreshedPortfolio as PaperPortfolioData);
+          }
+        } catch (exitError) {
+          if (active) setExitMonitorStatus(
+            exitError instanceof Error ? `Exit monitor unavailable: ${exitError.message}` : "Exit monitor unavailable."
+          );
+        }
       } catch (error) {
         console.warn("Could not refresh paper-position marks:", error instanceof Error ? error.message : error);
       } finally {
@@ -357,8 +376,7 @@ export default function App() {
 
   useEffect(() => {
     if (tab !== "Scanner" || !session || !supabase || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mintAddress.trim())) return;
-    let active = true;
-    let busy = false;
+    let active = true;    let busy = false;
     const refresh = async () => {
       if (!active || busy || AppState.currentState !== "active") return;
       busy = true;
@@ -477,8 +495,7 @@ export default function App() {
             <Text style={styles.muted}>SOLANA MARKET INTELLIGENCE</Text>
           </View>
           <View style={styles.demoPill}><Text style={styles.demoText}>PAPER MODE</Text></View>
-        </View>
-        <ScrollView contentContainerStyle={styles.authContent}>
+        </View>        <ScrollView contentContainerStyle={styles.authContent}>
           <AuthScreen configured={!!supabase} />
         </ScrollView>
         <Text style={styles.footer}>NEXUS AI · BUILD 0.2.0 · AUTH ENABLED</Text>
@@ -597,8 +614,7 @@ export default function App() {
                 <View style={styles.snapshotMetric}><Text style={styles.muted}>Market cap / FDV</Text><Text style={styles.tokenPrice}>{formatOptionalUsd(snapshot.marketCapUsd)}</Text></View>
                 <View style={styles.snapshotMetric}><Text style={styles.muted}>24h price change</Text><Text style={styles.tokenPrice}>{snapshot.priceChange24hPct === null ? "Unavailable" : `${snapshot.priceChange24hPct.toFixed(2)}%`}</Text></View>
                 <View style={styles.snapshotMetric}><Text style={styles.muted}>Pair age</Text><Text style={styles.tokenPrice}>{snapshot.tokenAgeMinutes === null ? "Unavailable" : `${Math.floor(snapshot.tokenAgeMinutes / 60)}h ${Math.floor(snapshot.tokenAgeMinutes % 60)}m`}</Text></View>
-                <View style={styles.snapshotMetric}><Text style={styles.muted}>DEX</Text><Text style={styles.tokenPrice}>{snapshot.dexId ?? "Unknown"}</Text></View>
-                <Text style={styles.muted}>Pair: {snapshot.pairAddress}</Text>
+                <View style={styles.snapshotMetric}><Text style={styles.muted}>DEX</Text><Text style={styles.tokenPrice}>{snapshot.dexId ?? "Unknown"}</Text></View>                <Text style={styles.muted}>Pair: {snapshot.pairAddress}</Text>
                 <Text style={styles.muted}>Observed: {new Date(snapshot.observedAt).toLocaleString()}</Text>
                 {snapshot.missingFields.length > 0 && (
                   <View style={styles.warningNotice}>
@@ -733,6 +749,7 @@ export default function App() {
               );
             })}
             <Text style={styles.muted}>Position marks refresh every 30 seconds while the app is active. Unrealized P&L is an estimate before exit fees and slippage.</Text>
+            <View style={styles.notice}><Text style={styles.noticeTitle}>Stop-loss / take-profit monitor</Text><Text style={styles.noticeBody}>{exitMonitorStatus}</Text><Text style={styles.noticeBody}>Uses fresh quotes only. Gaps fill at the current quote with modeled adverse slippage; stale quotes and failed liquidity checks do not create fills.</Text></View>
             <View style={styles.notice}>
               <Text style={styles.noticeTitle}>No live wallet connected</Text>
               <Text style={styles.noticeBody}>NEXUS AI will not request or store seed phrases or private keys.</Text>
@@ -758,57 +775,3 @@ const styles = StyleSheet.create({
   header: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 18, borderBottomWidth: 1, borderBottomColor: "#1B2638", flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   headerRight: { alignItems: "flex-end", gap: 8 },
   brand: { color: "#F4F7FC", fontSize: 23, fontWeight: "800", letterSpacing: 1.5 },
-  brandAccent: { color: "#54D6B2" },
-  muted: { color: "#8492A8", fontSize: 12 },
-  accountEmail: { color: "#AAB8C9", fontSize: 10, marginTop: 4, maxWidth: 190 },
-  small: { color: "#54D6B2", fontSize: 11, marginTop: 5 },
-  demoPill: { backgroundColor: "#19382F", borderRadius: 20, paddingHorizontal: 11, paddingVertical: 7 },
-  demoText: { color: "#65E0BC", fontSize: 10, fontWeight: "800", letterSpacing: 0.7 },
-  content: { padding: 20, paddingBottom: 28 },
-  eyebrow: { color: "#54D6B2", fontSize: 10, fontWeight: "800", letterSpacing: 1.5, marginBottom: 8 },
-  heading: { color: "#F4F7FC", fontSize: 27, fontWeight: "800" },
-  description: { color: "#8492A8", fontSize: 13, lineHeight: 20, marginTop: 7, marginBottom: 20 },
-  metricsGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  metric: { width: "48%", flexGrow: 1, backgroundColor: "#111A2A", borderColor: "#1D2A3D", borderWidth: 1, borderRadius: 14, padding: 14, minHeight: 105 },
-  metricValue: { color: "#F4F7FC", fontSize: 22, fontWeight: "800", marginTop: 9 },
-  notice: { backgroundColor: "#142A2A", borderColor: "#28534A", borderWidth: 1, borderRadius: 13, padding: 14, marginTop: 18, marginBottom: 22 },
-  noticeTitle: { color: "#7CE6C5", fontWeight: "800", fontSize: 13, marginBottom: 6 },
-  noticeBody: { color: "#B8C8D2", fontSize: 12, lineHeight: 18 },
-  sectionTitle: { color: "#F4F7FC", fontSize: 16, fontWeight: "700", marginBottom: 12 },
-  tokenRow: { flexDirection: "row", alignItems: "center", paddingVertical: 13, borderBottomWidth: 1, borderBottomColor: "#1B2638" },
-  tokenIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: "#1A2B3C", alignItems: "center", justifyContent: "center", marginRight: 11 },
-  tokenInitial: { color: "#70E0C0", fontWeight: "800", fontSize: 16 },
-  tokenInfo: { flex: 1 },
-  tokenSymbol: { color: "#F4F7FC", fontWeight: "800", fontSize: 14 },
-  tokenRight: { alignItems: "flex-end" },
-  tokenPrice: { color: "#F4F7FC", fontSize: 13, fontWeight: "700" },
-  scanCard: { backgroundColor: "#111A2A", borderColor: "#1D2A3D", borderWidth: 1, borderRadius: 13, padding: 15, marginTop: 18, marginBottom: 11, gap: 10 },
-  snapshotMetric: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", borderBottomWidth: 1, borderBottomColor: "#26354A", paddingVertical: 8 },
-  errorNotice: { backgroundColor: "#321E25", borderColor: "#70404A", borderWidth: 1, borderRadius: 13, padding: 14, marginTop: 16, gap: 6 },
-  errorTitle: { color: "#FF9A9A", fontWeight: "800", fontSize: 13 },
-  warningNotice: { backgroundColor: "#342B1A", borderColor: "#76613A", borderWidth: 1, borderRadius: 12, padding: 12, marginTop: 8 },
-  warningTitle: { color: "#F0C674", fontWeight: "800", fontSize: 12 },
-  rowBetween: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  portfolioCard: { backgroundColor: "#111A2A", borderColor: "#1D2A3D", borderWidth: 1, borderRadius: 14, padding: 17, gap: 15 },
-  balance: { color: "#F4F7FC", fontSize: 32, fontWeight: "800" },
-  divider: { height: 1, backgroundColor: "#26354A" },
-  tabBar: { flexDirection: "row", borderTopWidth: 1, borderTopColor: "#1B2638", paddingTop: 10, paddingBottom: 8, paddingHorizontal: 8 },
-  tabButton: { flex: 1, alignItems: "center", paddingVertical: 10 },
-  tabText: { color: "#718097", fontSize: 12, fontWeight: "700" },
-  tabTextActive: { color: "#65E0BC" },
-  footer: { textAlign: "center", color: "#526176", fontSize: 9, letterSpacing: 1, paddingBottom: 8 },
-  authContent: { flexGrow: 1, justifyContent: "center", padding: 22 },
-  authWrap: { width: "100%", maxWidth: 480, alignSelf: "center" },
-  authFootnote: { color: "#718097", fontSize: 11, lineHeight: 17, textAlign: "center", marginTop: 28 },
-  input: { backgroundColor: "#111A2A", color: "#F4F7FC", borderColor: "#26354A", borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 14, marginBottom: 12, fontSize: 14 },
-  authMessage: { color: "#F0C674", fontSize: 12, lineHeight: 18, marginBottom: 12 },
-  primaryButton: { backgroundColor: "#65E0BC", padding: 15, borderRadius: 12, alignItems: "center", marginTop: 4 },
-  primaryButtonText: { color: "#08111C", fontWeight: "800", fontSize: 14 },
-  secondaryButton: { borderColor: "#65E0BC", borderWidth: 1, padding: 14, borderRadius: 12, alignItems: "center", marginTop: 10 },
-  secondaryButtonText: { color: "#65E0BC", fontWeight: "800", fontSize: 13 },
-  buttonDisabled: { opacity: 0.45 },
-  switchAuth: { color: "#65E0BC", fontSize: 12, textAlign: "center", marginTop: 18, fontWeight: "700" },
-  signOutButton: { borderColor: "#314157", borderWidth: 1, borderRadius: 9, paddingHorizontal: 10, paddingVertical: 6 },
-  signOutText: { color: "#AAB8C9", fontSize: 10, fontWeight: "700" },
-  loading: { flex: 1, justifyContent: "center", alignItems: "center", gap: 14 }
-});
