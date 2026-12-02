@@ -29,7 +29,16 @@ Fees are still a fixed 10 bps assumption, not a venue-specific fee schedule. Cal
 
 ## Stops and targets
 
-Stop-loss and take-profit levels are stored with each position and included in the trade audit event. They are currently **advisory only**: no scheduled worker watches prices and no automatic stop/target close is triggered. Users must manually close through the close RPC. Price gaps can produce a worse manual simulated exit than the stored stop. Automatic triggers require a separately designed, monitored execution worker and explicit gap/latency tests.
+The database migration `20261202150000_paper_exit_monitoring_rpc.sql` adds an authenticated, user-scoped `process_paper_exits()` RPC. The mobile Portfolio screen invokes it after refreshing open-position market snapshots, every 30 seconds while the app is active and when it returns to the foreground.
+
+- A stop triggers when the latest fresh quote is at or below the stop; a target triggers when it is at or above the target.
+- The simulated sell fills at the latest available quote less modeled adverse slippage. A gap through a stop or target does **not** receive the stored trigger price.
+- Quotes older than 60 seconds are skipped. Missing liquidity or a failed execution guard blocks the simulated close rather than fabricating a fill.
+- Position and account rows are locked during close; the close RPC rechecks status and trigger condition and writes the close reason to the trade event.
+- This is **foreground-only monitoring**. It does not run when the app is closed, suspended, or offline. No background scheduler/worker is configured.
+- The pool-liquidity slippage proxy remains an approximation, not a DEX executable quote.
+
+A real authenticated account and synthetic gap/stale-quote/duplicate-close integration tests are still required before treating the monitor as production-reliable.
 
 ## Remaining limitations
 
