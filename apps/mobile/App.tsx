@@ -73,6 +73,8 @@ type TrendingToken = {
   discoverySignals: string[];
 };
 
+type PositionMark = { priceUsd: number; observedAt: string };
+
 type MarketSnapshot = {
   mintAddress: string;
   pairAddress: string;
@@ -209,6 +211,7 @@ export default function App() {
   const [assessmentBusy, setAssessmentBusy] = useState(false);
   const [assessmentError, setAssessmentError] = useState("");
   const [paperPortfolio, setPaperPortfolio] = useState<PaperPortfolioData | null>(null);
+  const [positionMarks, setPositionMarks] = useState<Record<string, PositionMark>>({});
   const [portfolioBusy, setPortfolioBusy] = useState(false);
   const [portfolioError, setPortfolioError] = useState("");
 
@@ -292,6 +295,40 @@ export default function App() {
     };
   }, [session?.user.id]);
 
+  const positionMintKey = paperPortfolio?.open_positions.map(position => position.mint_address).join(",") ?? "";
+
+  useEffect(() => {
+    if (!session || !supabase || !positionMintKey) return;
+    let active = true;
+    let busy = false;
+    const refreshMarks = async () => {
+      if (busy || AppState.currentState !== "active") return;
+      busy = true;
+      try {
+        const mints = [...new Set(positionMintKey.split(",").filter(Boolean))];
+        const results = await Promise.all(mints.map(async mint => {
+          const { data, error } = await supabase!.functions.invoke("market-snapshot", { body: { mintAddress: mint } });
+          if (error) throw error;
+          if (!data?.data || data.data.mintAddress !== mint || typeof data.data.priceUsd !== "number") return null;
+          return [mint, { priceUsd: data.data.priceUsd, observedAt: data.data.observedAt }] as const;
+        }));
+        if (active) setPositionMarks(previous => {
+          const next = { ...previous };
+          for (const result of results) if (result) next[result[0]] = result[1];
+          return next;
+        });
+      } catch (error) {
+        console.warn("Could not refresh paper-position marks:", error instanceof Error ? error.message : error);
+      } finally {
+        busy = false;
+      }
+    };
+    void refreshMarks();
+    const timer = setInterval(() => void refreshMarks(), 30000);
+    const subscription = AppState.addEventListener("change", state => { if (state === "active") void refreshMarks(); });
+    return () => { active = false; clearInterval(timer); subscription.remove(); };
+  }, [session?.user.id, positionMintKey]);
+
   async function scanToken() {
     if (!supabase) return;
     const mint = mintAddress.trim();
@@ -302,7 +339,6 @@ export default function App() {
     }
     setScannerBusy(true);
     setScannerError("");
-    setSnapshot(null);
     try {
       const { data, error } = await supabase.functions.invoke("market-snapshot", {
         body: { mintAddress: mint }
@@ -318,6 +354,21 @@ export default function App() {
       setScannerBusy(false);
     }
   }
+
+  useEffect(() => {
+    if (tab !== "Scanner" || !session || !supabase || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mintAddress.trim())) return;
+    let active = true;
+    let busy = false;
+    const refresh = async () => {
+      if (!active || busy || AppState.currentState !== "active") return;
+      busy = true;
+      try { await scanToken(); } finally { busy = false; }
+    };
+    void refresh();
+    const timer = setInterval(() => void refresh(), 30000);
+    const subscription = AppState.addEventListener("change", state => { if (state === "active") void refresh(); });
+    return () => { active = false; clearInterval(timer); subscription.remove(); };
+  }, [tab, mintAddress, session?.user.id]);
 
   async function checkAuthorities() {
     if (!supabase) return;
@@ -486,7 +537,7 @@ export default function App() {
             {trendingBusy && trendingTokens.length === 0 && <ActivityIndicator color="#65E0BC" />}
             {!trendingBusy && trendingTokens.length === 0 && !trendingError && <Text style={styles.muted}>No matching Solana market pairs were returned by the discovery feeds.</Text>}
             {trendingTokens.map(token => (
-              <TouchableOpacity key={token.mintAddress} style={styles.tokenRow} onPress={() => { setMintAddress(token.mintAddress); setTab("Scanner"); }}>
+              <TouchableOpacity key={token.mintAddress} style={styles.tokenRow} onPress={() => { setMintAddress(token.mintAddress); setSnapshot(null); setTab("Scanner"); }}>
                 <View style={styles.tokenIcon}><Text style={styles.tokenInitial}>{token.symbol.slice(0, 1)}</Text></View>
                 <View style={styles.tokenInfo}>
                   <Text style={styles.tokenSymbol}>{token.symbol}</Text>
@@ -516,7 +567,7 @@ export default function App() {
               placeholder="Solana mint address"
               placeholderTextColor="#718097"
               value={mintAddress}
-              onChangeText={setMintAddress}
+              onChangeText={value => { setMintAddress(value); setSnapshot(null); }}
               style={styles.input}
             />
             <TouchableOpacity
@@ -661,15 +712,27 @@ export default function App() {
             {!portfolioBusy && (paperPortfolio?.open_positions.length ?? 0) === 0 && (
               <Text style={styles.muted}>No open paper positions are recorded.</Text>
             )}
-            {paperPortfolio?.open_positions.map(position => (
-              <View key={position.id} style={styles.tokenRow}>
-                <View style={styles.tokenInfo}>
-                  <Text style={styles.tokenSymbol}>{position.mint_address.slice(0, 8)}…{position.mint_address.slice(-6)}</Text>
-                  <Text style={styles.muted}>Quantity {position.quantity} · Opened {new Date(position.opened_at).toLocaleDateString()}</Text>
+            {paperPortfolio?.open_positions.map(position => {
+              const mark = positionMarks[position.mint_address];
+              const quantity = Number(position.quantity);
+              const entry = Number(position.average_entry_price_usd);
+              const unrealized = mark && Number.isFinite(quantity) && Number.isFinite(entry) ? (mark.priceUsd - entry) * quantity : null;
+              const markAgeSeconds = mark ? Math.max(0, Math.floor((Date.now() - new Date(mark.observedAt).getTime()) / 1000)) : null;
+              return (
+                <View key={position.id} style={styles.tokenRow}>
+                  <View style={styles.tokenInfo}>
+                    <Text style={styles.tokenSymbol}>{position.mint_address.slice(0, 8)}…{position.mint_address.slice(-6)}</Text>
+                    <Text style={styles.muted}>Quantity {position.quantity} · Opened {new Date(position.opened_at).toLocaleDateString()}</Text>
+                    <Text style={styles.small}>Mark {mark ? formatUsd(mark.priceUsd) : "Loading…"}{markAgeSeconds !== null ? ` · ${markAgeSeconds}s old` : ""}</Text>
+                  </View>
+                  <View style={styles.tokenRight}>
+                    <Text style={styles.tokenPrice}>{position.average_entry_price_usd ? formatUsd(entry) : "Entry unavailable"}</Text>
+                    <Text style={[styles.small, unrealized !== null && unrealized < 0 ? styles.errorTitle : styles.demoText]}>{unrealized === null ? "Unrealized P&L n/a" : `${unrealized >= 0 ? "+" : ""}${formatUsd(unrealized)} unrealized`}</Text>
+                  </View>
                 </View>
-                <Text style={styles.tokenPrice}>{position.average_entry_price_usd ? formatUsd(Number(position.average_entry_price_usd)) : "Entry unavailable"}</Text>
-              </View>
-            ))}
+              );
+            })}
+            <Text style={styles.muted}>Position marks refresh every 30 seconds while the app is active. Unrealized P&L is an estimate before exit fees and slippage.</Text>
             <View style={styles.notice}>
               <Text style={styles.noticeTitle}>No live wallet connected</Text>
               <Text style={styles.noticeBody}>NEXUS AI will not request or store seed phrases or private keys.</Text>
