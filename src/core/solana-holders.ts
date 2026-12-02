@@ -41,14 +41,16 @@ export function summarizeLargestHolderSample(largestAccounts: LargestTokenAccoun
   if (largestAccounts.length === 0) return unknown("largest token-account sample is empty");
   const ownerByAccount = new Map(resolvedOwners.map((item) => [item.address, item.owner]));
   const balances = new Map<string, bigint>();
-  let sampledTotal = 0n;\n  let resolvedCount = 0;
+  let sampledTotal = 0n;
+  let resolvedCount = 0;
   for (const account of largestAccounts) {
     const amount = safeBigInt(account.amount);
     if (amount === null) continue;
     sampledTotal += amount;
     const owner = ownerByAccount.get(account.address);
     if (!owner || !BASE58.test(owner)) continue;
-    balances.set(owner, (balances.get(owner) ?? 0n) + amount);\n    resolvedCount += 1;
+    balances.set(owner, (balances.get(owner) ?? 0n) + amount);
+    resolvedCount += 1;
   }
   const pct = (amount: bigint) => Number((amount * 1_000_000n) / supply) / 10_000;
   const owners = [...balances.entries()].sort((a,b) => a[1] === b[1] ? a[0].localeCompare(b[0]) : a[1] > b[1] ? -1 : 1).map(([owner, amount]) => ({ owner, rawAmount: amount.toString(), sampledSupplyPct: pct(amount) }));
