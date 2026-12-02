@@ -13,6 +13,7 @@ export interface NormalizedMarketSnapshot {
   volume24hUsd: number | null;
   marketCapUsd: number | null;
   priceChange24hPct: number | null;
+  /** Always null until a separately verified token-creation source is integrated. */
   tokenAgeMinutes: number | null;
   provider: "dexscreener";
   observedAt: string;
@@ -36,7 +37,7 @@ interface DexPair {
   marketCap?: unknown;
   fdv?: unknown;
   priceChange?: { h24?: unknown };
-  pairCreatedAt?: unknown;
+  // pairCreatedAt is deliberately not used as token creation time.
 }
 
 interface DexTokenResponse {
@@ -53,6 +54,9 @@ function finiteNumber(value: unknown): number | null {
 /**
  * Select the most liquid Solana pair whose base token exactly matches mintAddress.
  * Returns null when no trustworthy price-bearing pair is available.
+ *
+ * DexScreener's pairCreatedAt is pair age, not token age. Token age remains
+ * unknown here until an independently verified token-creation source exists.
  */
 export function normalizeDexScreenerToken(
   mintAddress: string,
@@ -85,17 +89,16 @@ export function normalizeDexScreenerToken(
   const volume24hUsd = finiteNumber(pair.volume?.h24);
   const marketCapUsd = finiteNumber(pair.marketCap) ?? finiteNumber(pair.fdv);
   const priceChange24hPct = finiteNumber(pair.priceChange?.h24);
-  const createdAtMs = finiteNumber(pair.pairCreatedAt);
-  const tokenAgeMinutes = createdAtMs !== null && createdAtMs > 0 && createdAtMs <= observedAt.getTime()
-    ? (observedAt.getTime() - createdAtMs) / 60_000
-    : null;
+
+  // Never substitute pair age for token age.
+  const tokenAgeMinutes: number | null = null;
 
   const missingFields: string[] = [];
   if (liquidityUsd === null) missingFields.push("liquidityUsd");
   if (volume24hUsd === null) missingFields.push("volume24hUsd");
   if (marketCapUsd === null) missingFields.push("marketCapUsd");
   if (priceChange24hPct === null) missingFields.push("priceChange24hPct");
-  if (tokenAgeMinutes === null) missingFields.push("tokenAgeMinutes");
+  missingFields.push("tokenAgeMinutes");
 
   return {
     mintAddress,
