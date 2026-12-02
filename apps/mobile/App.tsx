@@ -117,8 +117,7 @@ function AuthScreen({ configured }: { configured: boolean }) {
 
   async function submit() {
     if (!supabase) return;
-    setMessage("");    setBusy(true);
-    try {
+    setMessage("");    setBusy(true);    try {
       const result = mode === "signin"
         ? await supabase.auth.signInWithPassword({ email: email.trim(), password })
         : await supabase.auth.signUp({ email: email.trim(), password });
@@ -237,8 +236,7 @@ export default function App() {
     };
   }, []);
 
-  useEffect(() => {    if (!session || !supabase) {
-      setPaperPortfolio(null);
+  useEffect(() => {    if (!session || !supabase) {      setPaperPortfolio(null);
       setPortfolioError("");
       return;
     }
@@ -319,12 +317,17 @@ export default function App() {
         try {
           const { data: exitData, error: exitError } = await supabase!.rpc("process_paper_exits");
           if (exitError) throw exitError;
-          const closedCount = Number((exitData as { closed?: number } | null)?.closed ?? 0);
+          const exitSummary = (exitData ?? {}) as {
+            scanned?: number;
+            triggered?: number;
+            closed?: number;
+            stale_quote_skipped?: number;
+            triggered_but_blocked?: number;
+          };
+          const closedCount = Number(exitSummary.closed ?? 0);
           if (active) {
             setExitMonitorStatus(
-              closedCount > 0
-                ? `Exit monitor closed ${closedCount} position(s) at the latest available quote.`
-                : "Exit monitor checked open positions. No stop or target was triggered."
+              `Checked ${exitSummary.scanned ?? 0}; triggered ${exitSummary.triggered ?? 0}; closed ${closedCount}; stale quotes skipped ${exitSummary.stale_quote_skipped ?? 0}; blocked ${exitSummary.triggered_but_blocked ?? 0}.`
             );
           }
           if (active && closedCount > 0) {
@@ -357,8 +360,7 @@ export default function App() {
       return;
     }
     setScannerBusy(true);
-    setScannerError("");
-    try {
+    setScannerError("");    try {
       const { data, error } = await supabase.functions.invoke("market-snapshot", {
         body: { mintAddress: mint }
       });
@@ -477,8 +479,7 @@ export default function App() {
   }
 
   if (authLoading) {
-    return (
-      <SafeAreaView style={styles.safe}>
+    return (      <SafeAreaView style={styles.safe}>
         <StatusBar barStyle="light-content" backgroundColor="#080D18" />
         <View style={styles.loading}><ActivityIndicator size="large" color="#65E0BC" /><Text style={styles.muted}>Restoring secure session…</Text></View>
       </SafeAreaView>
@@ -597,8 +598,7 @@ export default function App() {
             {!!scannerError && (
               <View style={styles.errorNotice}>
                 <Text style={styles.errorTitle}>Scanner request failed</Text>
-                <Text style={styles.noticeBody}>{scannerError}</Text>
-                <Text style={styles.muted}>Check your connection, sign-in session and Edge Function deployment.</Text>
+                <Text style={styles.noticeBody}>{scannerError}</Text>                <Text style={styles.muted}>Check your connection, sign-in session and Edge Function deployment.</Text>
               </View>
             )}
             {snapshot && (
