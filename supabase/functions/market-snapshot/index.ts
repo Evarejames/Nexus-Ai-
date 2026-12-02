@@ -18,6 +18,19 @@ function finiteNumber(value: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+function getServerSecret(): string | null {
+  const secretMap = Deno.env.get("SUPABASE_SECRET_KEYS");
+  if (secretMap) {
+    try {
+      const parsed = JSON.parse(secretMap) as Record<string, unknown>;
+      if (typeof parsed.default === "string" && parsed.default.length > 0) return parsed.default;
+    } catch {
+      // Fall back to the legacy server-only service-role key during migration.
+    }
+  }
+  return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? null;
+}
+
 function normalizeDexScreenerToken(mintAddress: string, pairs: unknown[], observedAt = new Date()) {
   if (!mintAddress.trim() || !Number.isFinite(observedAt.getTime())) return null;
   const candidates = pairs.filter((raw) => {
@@ -37,21 +50,31 @@ function normalizeDexScreenerToken(mintAddress: string, pairs: unknown[], observ
   const volume24hUsd = finiteNumber(pair.volume?.h24);
   const marketCapUsd = finiteNumber(pair.marketCap) ?? finiteNumber(pair.fdv);
   const priceChange24hPct = finiteNumber(pair.priceChange?.h24);
-  const createdAtMs = finiteNumber(pair.pairCreatedAt);
-  const tokenAgeMinutes = createdAtMs !== null && createdAtMs > 0 && createdAtMs <= observedAt.getTime()
-    ? (observedAt.getTime() - createdAtMs) / 60000 : null;
+  const pairCreatedAtMs = finiteNumber(pair.pairCreatedAt);
+  // Pair age is not token creation age. Keep token age unknown until independently sourced.
   const missingFields: string[] = [];
   if (liquidityUsd === null) missingFields.push("liquidityUsd");
   if (volume24hUsd === null) missingFields.push("volume24hUsd");
   if (marketCapUsd === null) missingFields.push("marketCapUsd");
   if (priceChange24hPct === null) missingFields.push("priceChange24hPct");
-  if (tokenAgeMinutes === null) missingFields.push("tokenAgeMinutes");
+  missingFields.push("tokenAgeMinutes");
   return {
-    mintAddress, pairAddress: pair.pairAddress as string,
+    mintAddress,
+    symbol: typeof pair.baseToken?.symbol === "string" ? pair.baseToken.symbol : null,
+    name: typeof pair.baseToken?.name === "string" ? pair.baseToken.name : null,
+    pairAddress: pair.pairAddress as string,
     dexId: typeof pair.dexId === "string" ? pair.dexId : null,
     priceUsd: finiteNumber(pair.priceUsd) as number,
-    liquidityUsd, volume24hUsd, marketCapUsd, priceChange24hPct,
-    tokenAgeMinutes, provider: "dexscreener", observedAt: observedAt.toISOString(), missingFields
+    liquidityUsd,
+    volume24hUsd,
+    marketCapUsd,
+    priceChange24hPct,
+    pairAgeMinutes: pairCreatedAtMs !== null && pairCreatedAtMs > 0 && pairCreatedAtMs <= observedAt.getTime()
+      ? (observedAt.getTime() - pairCreatedAtMs) / 60000 : null,
+    tokenAgeMinutes: null,
+    provider: "dexscreener",
+    observedAt: observedAt.toISOString(),
+    missingFields
   };
 }
 
@@ -81,34 +104,48 @@ Deno.serve(async (request: Request) => {
     const snapshot = normalizeDexScreenerToken(mintAddress, payload, new Date());
     if (!snapshot) return jsonResponse(404, { error: "no_matching_solana_pair" });
 
-    // Persist only server-fetched provider data. Never accept prices or snapshot IDs from the client.
-    // If the server credential is unavailable, keep market viewing functional but mark it unpersisted.
     let snapshotId: string | null = null;
     let persistenceError: string | null = null;
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
-    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-    if (supabaseUrl && serviceRoleKey) {
-      const admin = createClient(supabaseUrl, serviceRoleKey, {
+    const serverSecret = getServerSecret();
+
+    if (supabaseUrl && serverSecret) {
+      const admin = createClient(supabaseUrl, serverSecret, {
         auth: { autoRefreshToken: false, persistSession: false }
       });
-      const { data, error } = await admin.from("market_snapshots").insert({
+
+      // market_snapshots has a foreign key to tokens; create/update the reference row first.
+      const { error: tokenError } = await admin.from("tokens").upsert({
         mint_address: snapshot.mintAddress,
-        provider: snapshot.provider,
-        observed_at: snapshot.observedAt,
-        price_usd: snapshot.priceUsd,
-        liquidity_usd: snapshot.liquidityUsd,
-        volume_24h_usd: snapshot.volume24hUsd,
-        market_cap_usd: snapshot.marketCapUsd,
-        raw_payload: {
-          pairAddress: snapshot.pairAddress,
-          dexId: snapshot.dexId,
-          priceChange24hPct: snapshot.priceChange24hPct,
-          tokenAgeMinutes: snapshot.tokenAgeMinutes,
-          missingFields: snapshot.missingFields
-        }
-      }).select("id").single();
-      if (error) persistenceError = "snapshot_persistence_failed";
-      else snapshotId = data.id;
+        symbol: snapshot.symbol,
+        name: snapshot.name,
+        updated_at: snapshot.observedAt
+      }, { onConflict: "mint_address" });
+
+      if (tokenError) {
+        persistenceError = "token_reference_persistence_failed";
+      } else {
+        const { data, error } = await admin.from("market_snapshots").insert({
+          mint_address: snapshot.mintAddress,
+          provider: snapshot.provider,
+          observed_at: snapshot.observedAt,
+          price_usd: snapshot.priceUsd,
+          liquidity_usd: snapshot.liquidityUsd,
+          volume_24h_usd: snapshot.volume24hUsd,
+          market_cap_usd: snapshot.marketCapUsd,
+          raw_payload: {
+            pairAddress: snapshot.pairAddress,
+            dexId: snapshot.dexId,
+            pairAgeMinutes: snapshot.pairAgeMinutes,
+            priceChange24hPct: snapshot.priceChange24hPct,
+            tokenAgeMinutes: null,
+            missingFields: snapshot.missingFields
+          }
+        }).select("id").single();
+
+        if (error) persistenceError = "snapshot_persistence_failed";
+        else snapshotId = data.id;
+      }
     } else {
       persistenceError = "server_persistence_credentials_unavailable";
     }
@@ -119,7 +156,7 @@ Deno.serve(async (request: Request) => {
       persisted: snapshotId !== null,
       persistenceError,
       source: "DexScreener",
-      disclaimer: "Market data can be delayed or incomplete. This endpoint does not assess token safety or authorize trades."
+      disclaimer: "Market data can be delayed or incomplete. Pair age is not token age. This endpoint does not assess token safety or authorize trades."
     });
   } catch (error) {
     const timedOut = error instanceof Error && error.name === "TimeoutError";
