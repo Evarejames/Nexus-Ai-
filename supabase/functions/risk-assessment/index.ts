@@ -27,7 +27,7 @@ Deno.serve(async req=>{
  if(tokenError)return reply(500,{error:"token_reference_persistence_failed"});
  const headers={Authorization:auth,apikey:String(apikey),"Content-Type":"application/json"};
  async function call(slug:string):Promise<Record<string,unknown>|null>{
-  try{const r=await fetch(url+"/functions/v1/"+slug,{method:"POST",headers,body:JSON.stringify({mintAddress:mint}),signal:AbortSignal.timeout(16000)});if(!r.ok)return null;const j:unknown=await r.json();return j&&typeof j==="object"?j as Record<string,unknown>:null}catch{return null}
+  try{const r=await fetch(url+"/functions/v1/"+slug,{method:"POST",headers,body:JSON.stringify({mintAddress:mint}),signal:AbortSignal.timeout(30000)});if(!r.ok)return null;const j:unknown=await r.json();return j&&typeof j==="object"?j as Record<string,unknown>:null}catch{return null}
  }
  const [market,authority,holders]=await Promise.all([call("market-snapshot"),call("solana-mint-authority"),call("solana-holder-sample")]);
  const md=market?.data&&typeof market.data==="object"?market.data as Record<string,unknown>:null;
