@@ -43,3 +43,41 @@ Run:
 ```bash
 npm run typecheck
 ```
+
+
+## Build an installable Android APK
+
+The repository includes an EAS Build preview profile that produces an installable APK.
+The build runs on Expo's cloud build service; Android Studio is not required.
+
+1. Create or sign in to an Expo account at https://expo.dev.
+2. Open this repository in GitHub Codespaces and open a terminal.
+3. Run:
+
+```bash
+cd /workspaces/Nexus-Ai-/apps/mobile
+npx eas-cli login
+npx eas-cli build:configure
+```
+
+4. In the Expo dashboard, open the NEXUS AI project and add these variables under **Project settings → Environment variables** for the **preview** environment:
+   - `EXPO_PUBLIC_SUPABASE_URL`
+   - `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+
+   Use the project URL and publishable key from the Supabase project's Connect dialog. These are client-side values; never add a Supabase secret/service-role key.
+
+5. Start the Android preview build:
+
+```bash
+npx eas-cli build --platform android --profile preview
+```
+
+6. When the cloud build completes, open its build page on Expo and download the APK to the Android phone.
+
+For a production Play Store bundle, use the `production` profile only after authentication and backend tests pass:
+
+```bash
+npx eas-cli build --platform android --profile production
+```
+
+The first EAS setup may ask to link this app to an Expo project and create Android signing credentials. Review the prompts; do not share account passwords or signing credentials in chat.
