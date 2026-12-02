@@ -184,6 +184,7 @@ export function closePaperPosition(
   if (index < 0) return { ok: false, reason: "Paper position not found" };
 
   const closedPosition = portfolio.positions[index];
+  if (!closedPosition) return { ok: false, reason: "Paper position not found" };
   const exitPriceUsd = referenceExitPriceUsd * (1 - slippageBps / 10_000);
   const exitNotionalUsd = closedPosition.quantity * exitPriceUsd;
   const exitFeeUsd = exitNotionalUsd * (feeBps / 10_000);
