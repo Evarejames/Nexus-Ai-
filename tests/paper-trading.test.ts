@@ -39,6 +39,19 @@ describe("paper trading engine", () => {
     });
   });
 
+  it("rejects configuration that attempts to exceed hard risk limits", () => {
+    const result = openPaperPosition(portfolio, request(), {
+      riskPerTradePct: 0.05,
+      maxOpenPositions: 10,
+      maxDailyLossPct: 0.20,
+      maxTokenExposurePct: 0.50
+    });
+    expect(result).toEqual({
+      ok: false,
+      reason: "Paper risk configuration exceeds the hard safety limits"
+    });
+  });
+
   it("sizes a long position within the risk and token exposure limits and includes costs", () => {
     const result = openPaperPosition(portfolio, request());
     expect(result.ok).toBe(true);
