@@ -1,9 +1,6 @@
-export type PaperSignalStatus = "REJECT" | "WATCH" | "PAPER_ELIGIBLE";
+import type { SignalAssessment } from "./signal-engine";
 
-export interface PaperSignal {
-  status: PaperSignalStatus;
-  expiresAt: string;
-}
+export type PaperSignal = Pick<SignalAssessment, "status" | "observedAt" | "expiresAt">;
 export interface PaperAccount {
   equityUsd: number;
   openPositions: PaperPosition[];
@@ -73,7 +70,9 @@ export function openPaperPosition(input: OpenPaperPositionInput): OpenPaperPosit
   if (!Number.isFinite(now.getTime())) return { ok: false, reason: "invalid_clock" };
   if (input.signal.status !== "PAPER_ELIGIBLE") return { ok: false, reason: "signal_not_paper_eligible" };
   const expiresAt = Date.parse(input.signal.expiresAt);
-  if (!Number.isFinite(expiresAt) || expiresAt < now.getTime() || expiresAt - now.getTime() > config.maxSignalAgeMs) {
+  const observedAt = Date.parse(input.signal.observedAt);
+  const signalAgeMs = now.getTime() - observedAt;
+  if (!Number.isFinite(expiresAt) || !Number.isFinite(observedAt) || signalAgeMs < 0 || signalAgeMs > config.maxSignalAgeMs || expiresAt < now.getTime() || expiresAt - now.getTime() > config.maxSignalAgeMs) {
     return { ok: false, reason: "signal_expired_or_invalid" };
   }
   if (account.killSwitchEnabled) return { ok: false, reason: "kill_switch_enabled" };
