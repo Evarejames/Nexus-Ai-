@@ -1,7 +1,7 @@
-# NEXUS AI agent architecture — first implementation slice
+# NEXUS AI agent architecture — implementation slice
 
 ## Repository reality
-The repository is currently a TypeScript MVP foundation, not a complete Expo application. It contains a DexScreener market-snapshot Edge Function and market-data normalization. The endpoint does not assess token safety or authorize trades.
+The repository is a TypeScript MVP foundation, not yet a complete Expo application. Market discovery uses DexScreener. Discovery candidates remain WATCH because token age and full risk evidence are not yet available.
 
 ## Agent responsibilities
 | Agent | Responsibility | Authority |
@@ -13,15 +13,24 @@ The repository is currently a TypeScript MVP foundation, not a complete Expo app
 | EXECUTOR | Create simulated orders and fills | Paper-only |
 | PORTFOLIO | Track exposure, positions and P&L limits | Can block paper orders |
 
-## Implemented in this change
-The deterministic signal gate rejects stale data, invalid prices, insufficient liquidity or volume, extreme 24-hour moves, failed authority/liquidity checks, excessive top-holder concentration, detected honeypots and stale risk evidence. Unknown safety evidence produces WATCH, never a safe classification. Scores are transparent heuristics, not trained predictions.
+## Implemented
+- Deterministic signal gate rejects stale data, invalid prices, insufficient liquidity or volume, extreme 24-hour moves, failed authority/liquidity checks, excessive concentration, detected honeypots and stale risk evidence. Unknown safety evidence produces WATCH, never a safe classification.
+- Solana token discovery from DexScreener's latest token-profile feed. This is a promoted-profile feed, not a complete or unbiased new-token feed.
+- `token-sentinel` Edge Function reads the mint account and checks whether mint and freeze authorities are revoked. It also estimates the share of supply held in the ten largest token accounts using Solana RPC.
+- The concentration estimate is **not** beneficial-holder concentration: multiple token accounts may belong to one wallet, and exchange/custodial accounts can distort it.
+- LP lock/burn status and sellability/honeypot status are deliberately returned as unknown. The endpoint does not pretend that mint-account inspection proves either.
+- Scores are transparent heuristics, not trained predictions or profitability estimates.
+
+## SENTINEL configuration
+Set the Supabase Edge Function secret `SOLANA_RPC_URL` to a trusted Solana mainnet RPC endpoint. Do not commit the URL or provider key to source control. Invoke `token-sentinel` with POST JSON `{"mintAddress":"<SPL mint address>"}`. The current response is partial evidence and is not yet wired into the signal gate; an adapter and independent LP/sellability providers are still required.
 
 ## Not implemented yet
-- On-chain authority, holder, LP-lock and sellability evidence provider.
+- Verified beneficial-holder aggregation and independent LP-lock / sellability checks.
+- Adapter that combines SENTINEL output with the signal engine's risk schema.
 - Token discovery scheduler and agent orchestration.
 - Persistent paper-order, fill, position and portfolio ledger.
 - Replay/backtest harness and forward paper-trading metrics.
 - Expo mobile screens and alerts.
 
 ## Safety boundary
-No seed phrases, private keys, wallet signing, leverage or live transactions. PAPER_ELIGIBLE requires fresh, independently sourced evidence for every required risk field. A score is not a profitability guarantee.
+No seed phrases, private keys, wallet signing, leverage or live transactions. PAPER_ELIGIBLE requires fresh, independently sourced evidence for every required risk field. Partial SENTINEL evidence must not promote a candidate beyond WATCH. A score is not a profitability guarantee.
