@@ -16,8 +16,8 @@ The repository is a TypeScript MVP foundation, not yet a complete Expo applicati
 ## Implemented
 - Deterministic signal gate rejects stale data, invalid prices, insufficient liquidity or volume, extreme 24-hour moves, failed authority/liquidity checks, excessive concentration, detected honeypots and stale risk evidence. Unknown safety evidence produces WATCH, never a safe classification.
 - Solana token discovery from DexScreener's latest token-profile feed. This is a promoted-profile feed, not a complete or unbiased new-token feed.
-- `token-sentinel` Edge Function reads the mint account and checks whether mint and freeze authorities are revoked. It also estimates the share of supply held in the ten largest token accounts using Solana RPC.
-- The concentration estimate is **not** beneficial-holder concentration: multiple token accounts may belong to one wallet, and exchange/custodial accounts can distort it.
+- `token-sentinel` Edge Function reads the mint account and checks whether mint and freeze authorities are revoked. It also estimates the share of supply held in the ten largest token accounts using Solana RPC. A conservative adapter maps this response into the signal engine while preserving unavailable fields as null.
+- The signal engine stores this as `top10TokenAccountConcentrationPct`, not holder concentration. Multiple token accounts may belong to one wallet, and exchange/custodial accounts can distort the estimate.
 - LP lock/burn status and sellability/honeypot status are deliberately returned as unknown. The endpoint does not pretend that mint-account inspection proves either.
 - Scores are transparent heuristics, not trained predictions or profitability estimates.
 
@@ -26,7 +26,7 @@ Set the Supabase Edge Function secret `SOLANA_RPC_URL` to a trusted Solana mainn
 
 ## Not implemented yet
 - Verified beneficial-holder aggregation and independent LP-lock / sellability checks.
-- Adapter that combines SENTINEL output with the signal engine's risk schema.
+- Independent LP-lock / sellability checks and beneficial-holder aggregation.
 - Token discovery scheduler and agent orchestration.
 - Persistent paper-order, fill, position and portfolio ledger.
 - Replay/backtest harness and forward paper-trading metrics.
