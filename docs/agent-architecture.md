@@ -19,7 +19,7 @@ The repository is a TypeScript MVP foundation, not yet a complete Expo applicati
 - `token-sentinel` Edge Function reads the mint account and checks whether mint and freeze authorities are revoked. It also estimates the share of supply held in the ten largest token accounts using Solana RPC. A conservative adapter maps this response into the signal engine while preserving unavailable fields as null.
 - The signal engine stores this as `top10TokenAccountConcentrationPct`, not holder concentration. Multiple token accounts may belong to one wallet, and exchange/custodial accounts can distort the estimate.
 - LP lock/burn status and sellability/honeypot status are deliberately returned as unknown. The endpoint does not pretend that mint-account inspection proves either.
-- Scores are transparent heuristics, not trained predictions or profitability estimates.
+- Scores are transparent heuristics, not trained predictions or profitability estimates.\n- A long-only, pure TypeScript paper-execution module sizes positions from a fixed equity-risk budget, applies adverse spread/slippage and entry/exit fees, checks minimum reward-to-risk, limits open positions and total exposure, and supports an in-memory kill switch. It accepts only a non-expired `PAPER_ELIGIBLE` assessment. It does not connect to a broker or sign transactions.
 
 ## SENTINEL configuration
 Set the Supabase Edge Function secret `SOLANA_RPC_URL` to a trusted Solana mainnet RPC endpoint. Do not commit the URL or provider key to source control. Invoke `token-sentinel` with POST JSON `{"mintAddress":"<SPL mint address>"}`. The current response is partial evidence and is not yet wired into the signal gate; an adapter and independent LP/sellability providers are still required.
@@ -28,7 +28,7 @@ Set the Supabase Edge Function secret `SOLANA_RPC_URL` to a trusted Solana mainn
 - Verified beneficial-holder aggregation and independent LP-lock / sellability checks.
 - Independent LP-lock / sellability checks and beneficial-holder aggregation.
 - Token discovery scheduler and agent orchestration.
-- Persistent paper-order, fill, position and portfolio ledger.
+- Persistent paper-order, fill, position and portfolio ledger; current paper positions are in-memory only and are lost when the process restarts.\n- Automated stop/target monitoring, partial fills, order-book depth modelling, and a historical market replay/backtest harness.
 - Replay/backtest harness and forward paper-trading metrics.
 - Expo mobile screens and alerts.
 
