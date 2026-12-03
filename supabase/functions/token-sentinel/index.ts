@@ -59,14 +59,18 @@ Deno.serve(async (request: Request) => {
       rpc(rpcUrl, "getTokenLargestAccounts", [mintAddress, { commitment: "confirmed" }]),
       rpc(rpcUrl, "getTokenSupply", [mintAddress, { commitment: "confirmed" }])
     ]);
-    const supplyAmount = Number(supply?.value?.amount);
+    const supplyRaw = supply?.value?.amount;
     const largestAccounts = Array.isArray(largest?.value) ? largest.value : [];
-    const largestTenAmount = largestAccounts.slice(0, 10).reduce((sum: number, item: any) => {
-      const amount = Number(item?.amount);
-      return sum + (Number.isFinite(amount) && amount > 0 ? amount : 0);
-    }, 0);
-    const concentrationPct = Number.isFinite(supplyAmount) && supplyAmount > 0
-      ? Math.min(100, largestTenAmount / supplyAmount * 100) : null;
+    const validSupply = typeof supplyRaw === "string" && /^\\d+$/.test(supplyRaw);
+    const largestTenAmount = largestAccounts.slice(0, 10).reduce((sum: bigint, item: any) => {
+      const raw = item?.amount;
+      return typeof raw === "string" && /^\\d+$/.test(raw) ? sum + BigInt(raw) : sum;
+    }, 0n);
+    const supplyAmount = validSupply ? BigInt(supplyRaw) : 0n;
+    // Use integer arithmetic to avoid precision loss on large raw token supplies.
+    const concentrationPct = supplyAmount > 0n
+      ? Number((largestTenAmount * 10000n) / supplyAmount) / 100
+      : null;
 
     return jsonResponse(200, {
       mintAddress,
