@@ -9,7 +9,7 @@ import {
 } from "../src/core/paper-execution";
 
 const now = new Date("2026-12-03T12:00:00.000Z");
-const signal = { status: "PAPER_ELIGIBLE" as const, expiresAt: new Date(now.getTime() + 60_000).toISOString() };
+const signal = { status: "PAPER_ELIGIBLE" as const, observedAt: now.toISOString(), expiresAt: new Date(now.getTime() + 60_000).toISOString() };
 const account: PaperAccount = { equityUsd: 10_000, openPositions: [], killSwitchEnabled: false };
 const config: PaperExecutionConfig = { ...DEFAULT_PAPER_CONFIG, feeBps: 100, slippageBps: 50, spreadBps: 30 };
 
@@ -23,7 +23,7 @@ function order(overrides: Partial<Parameters<typeof openPaperPosition>[0]> = {})
 
 describe("paper execution", () => {
   it("only accepts PAPER_ELIGIBLE signals", () => {
-    expect(order({ signal: { status: "WATCH", expiresAt: signal.expiresAt } })).toMatchObject({ ok: false, reason: "signal_not_paper_eligible" });
+    expect(order({ signal: { status: "WATCH", observedAt: signal.observedAt, expiresAt: signal.expiresAt } })).toMatchObject({ ok: false, reason: "signal_not_paper_eligible" });
   });
   it("rejects expired signals", () => {
     expect(order({ signal: { ...signal, expiresAt: new Date(now.getTime() - 1).toISOString() } })).toMatchObject({ ok: false, reason: "signal_expired_or_invalid" });
@@ -36,7 +36,7 @@ describe("paper execution", () => {
     expect(result.estimatedRiskUsd).toBeGreaterThan(50);
     expect(result.position.quantity).toBeGreaterThan(0);
   });
-  it("blocks entries when the kill switch is on", () => {
+  it("rejects stale source observations even when expiry is extended", () => {\n    const stale = { ...signal, observedAt: new Date(now.getTime() - 120_000).toISOString(), expiresAt: new Date(now.getTime() + 60_000).toISOString() };\n    expect(order({ signal: stale })).toMatchObject({ ok: false, reason: "signal_expired_or_invalid" });\n  });\n  it("blocks entries when the kill switch is on", () => {
     expect(order({ account: setPaperKillSwitch(account, true) })).toMatchObject({ ok: false, reason: "kill_switch_enabled" });
   });
   it("blocks when max positions is reached", () => {
